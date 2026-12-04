@@ -222,11 +222,14 @@
   }
   function pushElig() {
     savePrefs(); renderElig();
-    send({ type: "eligibility", eligible: elig, exclude: $("exclude").value, allowBroadcaster: $("allowB").checked });
+    let join = $("join").value.trim() || "!join";
+    if (!join.startsWith("!")) join = "!" + join;
+    send({ type: "eligibility", eligible: elig, exclude: $("exclude").value, allowBroadcaster: $("allowB").checked,
+           join, title: $("title").value.trim(), prize: $("prize").value.trim(), minutes: Number($("minutes").value) || 5 });
   }
   document.querySelectorAll("#eligMode .chip").forEach(c => c.addEventListener("click", () => { elig.mode = c.dataset.mode; pushElig(); }));
   document.querySelectorAll("#eligWho .chip").forEach(c => c.addEventListener("click", () => { elig[c.dataset.who] = !elig[c.dataset.who]; pushElig(); }));
-  $("exclude").addEventListener("change", pushElig);
+  ["exclude", "join", "title", "prize", "minutes"].forEach(id => $(id).addEventListener("change", pushElig));
   function savePrefs() {
     localStorage.setItem(PREFS, JSON.stringify({
       prize: $("prize").value, title: $("title").value, join: $("join").value, minutes: $("minutes").value, allowB: $("allowB").checked,
@@ -241,7 +244,7 @@
     document.querySelectorAll("#durChips .chip").forEach(c => c.classList.toggle("sel", Number(c.dataset.m) === Number($("minutes").value)));
   }
   document.querySelectorAll("#durChips .chip").forEach(c => c.addEventListener("click", () => {
-    $("minutes").value = c.dataset.m; savePrefs(); markChips();
+    $("minutes").value = c.dataset.m; savePrefs(); markChips(); pushElig();
   }));
   markChips();
 

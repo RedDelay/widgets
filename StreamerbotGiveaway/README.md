@@ -40,25 +40,26 @@ Die Steuerung spricht direkt mit dem Overlay in OBS (kein Streamer.bot nötig). 
 Die Teilnehmer laufen als Namenskarten über eine Walze, die immer langsamer wird und unter der Markierung auf dem Gewinner stehen bleibt, mit Ticken, Fanfare und Konfetti. Der Gewinner steht vorher per `crypto.getRandomValues` fest; die Walze zeigt ihn nur an.
 
 ## Befehle im Chat
+Zuschauer schreiben `!join` (oder den Befehl, den du im Dock einstellst). Jeder zählt nur einmal.
 
-| Befehl | Wer | Was passiert |
-|---|---|---|
-| `!join` | alle | Nimmt am laufenden Gewinnspiel teil (jeder nur einmal) |
-| `!gewinnspiel` | Mods + Streamer | Startet ein Gewinnspiel (5 Minuten) |
-| `!gewinnspiel 10 Steam-Key` | Mods + Streamer | Startet mit 10 Minuten und zeigt „Steam-Key“ als Preis |
-| `!ziehen` | Mods + Streamer | Beendet die Teilnahme sofort und lost aus |
-| `!reroll` | Mods + Streamer | Zieht einen neuen Gewinner (der alte ist raus) |
-| `!gwstop` | Mods + Streamer | Bricht ab und blendet das Overlay aus |
+Starten, Auslosen und Abbrechen geht **nur über das OBS-Dock oder dein Stream Deck**, nicht über den Chat. Wer die alten Chat-Befehle (`!gewinnspiel`, `!ziehen`, `!reroll`, `!gwstop` für Mods) trotzdem will, hängt `chatControl=1` an die Overlay-URL.
 
-Der Streamer selbst kann standardmäßig nicht gewinnen (`allowBroadcaster=1` ändert das).
-
-## Steuerung per Stream Deck / Streamer.bot-Aktion (optional)
-Eine Aktion mit der Sub-Action **Core → C# → Execute C# Code**:
+## Stream Deck (über Streamer.bot)
+Für jede Taste legst du in Streamer.bot eine Aktion an, mit der Sub-Action **Core → C# → Execute C# Code**:
 ```csharp
-CPH.WebsocketBroadcastJson("{\"giveaway\":\"start\",\"minutes\":5}");
-return true;
+using System;
+public class CPHInline
+{
+    public bool Execute()
+    {
+        CPH.WebsocketBroadcastJson("{\"giveaway\":\"start\"}");
+        return true;
+    }
+}
 ```
-Statt `start` gehen auch `draw`, `reroll` und `cancel`.
+Statt `start` geht auch `draw` (auslosen), `reroll` (neu ziehen), `extend` (+1 Minute), `hide` (ausblenden) und `cancel` (abbrechen). Beim Start per Stream Deck gelten Preis, Befehl, Dauer und „Wer darf mitmachen?“ so, wie sie zuletzt im Dock eingestellt waren; eine eigene Dauer geht mit `{\"giveaway\":\"start\",\"minutes\":10}`.
+
+Im Stream Deck legst du dann mit dem **Streamer.bot-Plugin** eine Taste „Run Action“ an und wählst die Aktion aus.
 
 ## Alle Einstellungen (URL-Parameter)
 
@@ -66,7 +67,8 @@ Statt `start` gehen auch `draw`, `reroll` und `cancel`.
 |---|---|---|
 | `duration` | `300` | Dauer in Sekunden |
 | `join` | `!join` | Befehl zum Mitmachen |
-| `start` / `draw` / `reroll` / `cancel` | `!gewinnspiel` / `!ziehen` / `!reroll` / `!gwstop` | Steuerbefehle |
+| `chatControl` | `0` | `1` = Mods dürfen per Chat-Befehl steuern |
+| `start` / `draw` / `reroll` / `cancel` | `!gewinnspiel` / `!ziehen` / `!reroll` / `!gwstop` | Chat-Steuerbefehle (nur mit `chatControl=1`) |
 | `title` | `Gewinnspiel` | Überschrift |
 | `prize` | leer | Standard-Preis, der angezeigt wird |
 | `chatAction` | leer | Name der Streamer.bot-Aktion für Chat-Ansagen |

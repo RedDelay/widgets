@@ -235,6 +235,7 @@
     prize: str("prize", ""),
     chatAction: str("chatAction", ""),                      // Name einer Streamer.bot-Aktion für Chat-Nachrichten
     vipCanControl: bool("vipControl", false),
+    chatControl: bool("chatControl", false),               // Steuerbefehle im Chat (!gewinnspiel …) erlauben?
     allowBroadcaster: bool("allowBroadcaster", false),      // darf der Streamer selbst teilnehmen?
     exclude: str("exclude", "").toLowerCase().split(",").map(s => s.trim()).filter(Boolean),
     winnerSeconds: num("winnerTime", 30),                   // 0 = Gewinner bleibt stehen
@@ -357,8 +358,18 @@
     return String(x || "").toLowerCase().split(/[\s,;]+/).map(s => s.replace(/^@/, "").trim()).filter(Boolean);
   }
 
+  // Zuletzt in der Steuer-App gewählte Einstellungen gelten auch für Starts per Chat-Befehl.
+  const OPTS_KEY = "sbGiveaway:lastOpts";
+  function lastOpts() { try { return JSON.parse(localStorage.getItem(OPTS_KEY) || "{}"); } catch (e) { return {}; } }
+  function rememberOpts(o) {
+    const cur = lastOpts();
+    ["join", "title", "allowBroadcaster", "eligible", "exclude", "prize", "minutes"].forEach(k => { if (o[k] != null) cur[k] = o[k]; });
+    try { localStorage.setItem(OPTS_KEY, JSON.stringify(cur)); } catch (e) {}
+  }
+
   function start(minutes, prize, opts) {
-    opts = opts || {};
+    opts = Object.assign({}, lastOpts(), opts || {});
+    Object.keys(opts).forEach(k => opts[k] === undefined && delete opts[k]);
     clearTimeout(hideTimer); clearTimeout(drawTimer);
     const duration = minutes > 0 ? Math.round(minutes * 60) : CFG.duration;
     let join = String(opts.join || CFG.joinCmd).trim().toLowerCase().split(/\s+/)[0];
@@ -600,7 +611,8 @@
     }
     window.__lastChat = { name: user.name, platform: user.platform, text: user.text, note: "kein Teilnahme-Befehl", at: Date.now() };
     publish();
-    if (!canControl) return;
+    // Starten/Auslosen nur über OBS-Dock oder Stream Deck, außer ?chatControl=1
+    if (!CFG.chatControl || !canControl) return;
 
     if (cmd === CFG.startCmd) {
       // !gewinnspiel [Minuten] [Preis …]
@@ -622,8 +634,9 @@
     if (!m || typeof m !== "object") return;
     switch (m.type) {
       case "hello": return publish();
-      case "start": return start(Number(m.minutes) || 0, String(m.prize || ""), { title: m.title, join: m.join, allowBroadcaster: m.allowBroadcaster, eligible: m.eligible, exclude: m.exclude });
+      case "start": rememberOpts(m); return start(Number(m.minutes) || 0, String(m.prize || ""), { title: m.title, join: m.join, allowBroadcaster: m.allowBroadcaster, eligible: m.eligible, exclude: m.exclude });
       case "eligibility":
+        rememberOpts(m);
         S.eligible = cleanEligible(m.eligible); S.exclude = cleanExclude(m.exclude);
         if (m.allowBroadcaster != null) S.allowBroadcaster = !!m.allowBroadcaster;
         save(); render(); return;
@@ -651,10 +664,15 @@
     const d = (data && (data.giveaway || (data.data && data.data.giveaway))) || "";
     const minutes = Number((data && (data.minutes || (data.data && data.data.minutes))) || 0);
     switch (String(d).toLowerCase()) {
-      case "start": return start(minutes, (data && data.prize) || "");
+      case "start": {
+        const lo = lastOpts();   // Preis und Dauer wie zuletzt im Dock eingestellt
+        return start(minutes || Number(lo.minutes) || 0, (data && data.prize) || lo.prize || "");
+      }
       case "draw": return S.phase === "running" ? closeEntries() : (S.phase === "winner" ? draw() : null);
       case "reroll": return S.phase === "winner" ? draw() : null;
       case "cancel": case "stop": return cancel();
+      case "hide": return handleControl({ type: "hide" });
+      case "extend": return handleControl({ type: "extend", seconds: Number((data && data.seconds) || 60) });
     }
   }
 
