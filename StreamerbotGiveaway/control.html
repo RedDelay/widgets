@@ -127,7 +127,20 @@
       <input type="number" id="minutes" min="0.5" max="120" step="0.5" value="5">
       <span>Min.</span>
     </div>
+    <label>Wer darf mitmachen?</label>
+    <div class="chips" id="eligMode">
+      <button class="chip" data-mode="all">Alle</button>
+      <button class="chip" data-mode="custom">Nur bestimmte</button>
+    </div>
+    <div class="chips" id="eligWho" style="margin-top:8px">
+      <button class="chip" data-who="subs">⭐ Subs</button>
+      <button class="chip" data-who="vips">💎 VIPs</button>
+      <button class="chip" data-who="mods">🛡️ Mods</button>
+    </div>
+    <label for="exclude">Ausschließen (Namen, mit Komma getrennt)</label>
+    <input type="text" id="exclude" placeholder="z. B. nightbot, streamelements, moobot">
     <label class="check"><input type="checkbox" id="allowB"> Ich (Streamer) darf auch mitmachen, z. B. zum Testen</label>
+    <div class="hint" id="eligHint"></div>
     <button class="big" id="startBtn">▶ Gewinnspiel starten</button>
   </div>
 
@@ -197,12 +210,31 @@
   $("join").value = prefs.join || "";
   $("minutes").value = prefs.minutes || 5;
   $("allowB").checked = !!prefs.allowB;
+  $("exclude").value = prefs.exclude != null ? prefs.exclude : "nightbot, streamelements, moobot, streamlabs, fossabot, wizebot";
+  let elig = Object.assign({ mode: "all", subs: true, vips: false, mods: false }, prefs.elig || {});
+  function renderElig() {
+    document.querySelectorAll("#eligMode .chip").forEach(c => c.classList.toggle("sel", c.dataset.mode === elig.mode));
+    $("eligWho").classList.toggle("hidden", elig.mode !== "custom");
+    document.querySelectorAll("#eligWho .chip").forEach(c => c.classList.toggle("sel", !!elig[c.dataset.who]));
+    const who = ["subs", "vips", "mods"].filter(k => elig[k]).map(k => ({ subs: "Subs", vips: "VIPs", mods: "Mods" })[k]);
+    $("eligHint").textContent = elig.mode === "all" ? "Jeder im Chat kann mitmachen."
+      : who.length ? "Nur " + who.join(", ") + " können mitmachen." : "Achtung: Niemand ausgewählt, dann kann keiner mitmachen.";
+  }
+  function pushElig() {
+    savePrefs(); renderElig();
+    send({ type: "eligibility", eligible: elig, exclude: $("exclude").value, allowBroadcaster: $("allowB").checked });
+  }
+  document.querySelectorAll("#eligMode .chip").forEach(c => c.addEventListener("click", () => { elig.mode = c.dataset.mode; pushElig(); }));
+  document.querySelectorAll("#eligWho .chip").forEach(c => c.addEventListener("click", () => { elig[c.dataset.who] = !elig[c.dataset.who]; pushElig(); }));
+  $("exclude").addEventListener("change", pushElig);
   function savePrefs() {
     localStorage.setItem(PREFS, JSON.stringify({
       prize: $("prize").value, title: $("title").value, join: $("join").value, minutes: $("minutes").value, allowB: $("allowB").checked,
+      exclude: $("exclude").value, elig: elig,
     }));
   }
-  $("allowB").addEventListener("change", () => { savePrefs(); send({ type: "allowBroadcaster", value: $("allowB").checked }); });
+  $("allowB").addEventListener("change", () => pushElig());
+  renderElig();
   ["prize", "title", "join", "minutes"].forEach(id => $(id).addEventListener("input", () => { savePrefs(); markChips(); }));
 
   function markChips() {
@@ -222,7 +254,7 @@
   armed($("startBtn"), () => st && (st.phase === "running" || st.phase === "drawing"), () => {
     let join = $("join").value.trim() || "!join";
     if (!join.startsWith("!")) join = "!" + join;
-    send({ type: "start", prize: $("prize").value.trim(), title: $("title").value.trim(), join, minutes: Number($("minutes").value) || 5, allowBroadcaster: $("allowB").checked });
+    send({ type: "start", prize: $("prize").value.trim(), title: $("title").value.trim(), join, minutes: Number($("minutes").value) || 5, allowBroadcaster: $("allowB").checked, eligible: elig, exclude: $("exclude").value });
   });
   $("drawBtn").addEventListener("click", () => send({ type: "draw" }));
   $("rerollBtn").addEventListener("click", () => send({ type: "reroll" }));

@@ -67,6 +67,9 @@
   @keyframes pulse { 50% { transform: scale(1.06); } }
 
   .howto { font-size: 21px; color: var(--muted); }
+  .elig { display: inline-block; margin-top: 10px; padding: 3px 12px; border-radius: 999px; font-size: 15px; font-weight: 700;
+    color: var(--accent2); background: color-mix(in srgb, var(--accent2) 14%, transparent); }
+  .elig:empty { display: none; }
   .cmd {
     display: inline-block; padding: 3px 14px; margin: 0 4px; border-radius: 10px;
     background: linear-gradient(90deg, var(--accent), #6a2bd9);
@@ -179,6 +182,7 @@
         <div class="time" id="time">5:00<small>verbleibend</small></div>
       </div>
       <div class="howto">Schreib <span class="cmd" id="joinCmd">!join</span> in den Chat</div>
+      <div class="elig" id="elig"></div>
       <div class="count"><b id="count">0</b> <span id="countLabel">Teilnehmer</span></div>
       <div id="recent"></div>
     </div>
@@ -297,6 +301,8 @@
   function render() {
     $("title").textContent = S.title || CFG.title;
     $("joinCmd").textContent = JOIN();
+    const et = eligText(S.eligible);
+    $("elig").textContent = et ? "Nur für " + et : "";
     $("prize").textContent = S.prize || "";
     if (S.phase === "idle") { card.classList.remove("visible"); return; }
     card.dataset.view = S.phase;
@@ -335,6 +341,22 @@
   // ---------------------------------------------------------------------------
   // Ablauf
   // ---------------------------------------------------------------------------
+  function eligText(el) {
+    if (!el || el.mode !== "custom") return "";
+    const parts = [];
+    if (el.subs) parts.push("Subs");
+    if (el.vips) parts.push("VIPs");
+    if (el.mods) parts.push("Mods");
+    return parts.length ? parts.join(", ").replace(/, ([^,]*)$/, " & $1") : "niemand";
+  }
+  function cleanEligible(e) {
+    if (!e || e.mode !== "custom") return { mode: "all" };
+    return { mode: "custom", subs: !!e.subs, vips: !!e.vips, mods: !!e.mods };
+  }
+  function cleanExclude(x) {
+    return String(x || "").toLowerCase().split(/[\s,;]+/).map(s => s.replace(/^@/, "").trim()).filter(Boolean);
+  }
+
   function start(minutes, prize, opts) {
     opts = opts || {};
     clearTimeout(hideTimer); clearTimeout(drawTimer);
@@ -345,20 +367,27 @@
       phase: "running", endsAt: Date.now() + duration * 1000, duration,
       title: opts.title || CFG.title, prize: prize || CFG.prize, joinCmd: join,
       allowBroadcaster: opts.allowBroadcaster != null ? !!opts.allowBroadcaster : CFG.allowBroadcaster,
+      eligible: cleanEligible(opts.eligible), exclude: cleanExclude(opts.exclude),
       entries: [], winners: [], winner: null, warned: false,
     };
     save(); renderRecent(); render();
     if (CFG.demo && window.__demoJoins) window.__demoJoins();
-    chat(`🎉 Gewinnspiel gestartet${S.prize ? " – es gibt " + S.prize + " zu gewinnen" : ""}! Schreibt ${JOIN()} in den Chat, um mitzumachen. Ihr habt ${duration % 60 === 0 ? duration / 60 + (duration === 60 ? " Minute" : " Minuten") : duration + " Sekunden"} Zeit!`);
+    chat(`🎉 Gewinnspiel gestartet${S.prize ? " – es gibt " + S.prize + " zu gewinnen" : ""}! ${S.eligible.mode === "custom" ? "Mitmachen dürfen nur " + eligText(S.eligible) + ": " : ""}Schreibt ${JOIN()} in den Chat, um mitzumachen. Ihr habt ${duration % 60 === 0 ? duration / 60 + (duration === 60 ? " Minute" : " Minuten") : duration + " Sekunden"} Zeit!`);
   }
 
   // Gibt zurück, warum jemand (nicht) gezählt wurde – wird in der Steuer-App angezeigt.
   function join(user) {
     if (S.phase !== "running") return "kein Gewinnspiel offen";
     if (!user.key || !user.name) return "unbekannter Absender";
-    if (CFG.exclude.includes(user.login) || CFG.exclude.includes(user.name.toLowerCase())) return "steht auf der Ausschlussliste";
+    const excl = CFG.exclude.concat(S.exclude || []);
+    if (excl.includes(user.login) || excl.includes(user.name.toLowerCase())) return "nicht gezählt: steht auf der Ausschlussliste";
     const allowB = S.allowBroadcaster != null ? S.allowBroadcaster : CFG.allowBroadcaster;
     if (user.isBroadcaster && !allowB) return "nicht gezählt: Streamer darf nicht mitmachen";
+    const el = S.eligible;
+    if (el && el.mode === "custom" && !user.isBroadcaster) {
+      const ok = (el.subs && user.isSub) || (el.vips && user.isVip) || (el.mods && user.isMod);
+      if (!ok) return "nicht gezählt: nur " + eligText(el);
+    }
     if (S.entries.some(e => e.key === user.key)) return "ist schon dabei";
     S.entries.push({ key: user.key, name: user.name, platform: user.platform });
     save(); renderRecent(); renderRunning();
@@ -550,9 +579,12 @@
     const isBroadcaster = role >= 4 || u.isOwner === true || badges.includes("broadcaster");
     const isMod = isBroadcaster || role === 3 || u.isModerator === true || badges.includes("moderator");
     const isVip = role === 2 || badges.includes("vip");
+    const isSub = u.subscribed === true || u.isSubscribed === true || u.isSponsor === true ||
+      !!(legacy && legacy.subscriber) || data.subscriber === true ||
+      badges.includes("subscriber") || badges.includes("founder");
     return {
       platform: source, text: String(text || "").trim(),
-      key: source + ":" + id, name, login, isBroadcaster, isMod, isVip,
+      key: source + ":" + id, name, login, isBroadcaster, isMod, isVip, isSub,
     };
   }
 
@@ -590,7 +622,11 @@
     if (!m || typeof m !== "object") return;
     switch (m.type) {
       case "hello": return publish();
-      case "start": return start(Number(m.minutes) || 0, String(m.prize || ""), { title: m.title, join: m.join, allowBroadcaster: m.allowBroadcaster });
+      case "start": return start(Number(m.minutes) || 0, String(m.prize || ""), { title: m.title, join: m.join, allowBroadcaster: m.allowBroadcaster, eligible: m.eligible, exclude: m.exclude });
+      case "eligibility":
+        S.eligible = cleanEligible(m.eligible); S.exclude = cleanExclude(m.exclude);
+        if (m.allowBroadcaster != null) S.allowBroadcaster = !!m.allowBroadcaster;
+        save(); render(); return;
       case "allowBroadcaster": S.allowBroadcaster = !!m.value; save(); return;
       case "draw": return S.phase === "running" ? closeEntries() : (S.phase === "winner" ? draw() : null);
       case "reroll": return S.phase === "winner" ? draw() : null;

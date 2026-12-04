@@ -28,6 +28,8 @@ Das Overlay kann Nachrichten in den Chat schreiben lassen (Start, „noch 1 Minu
 ## Steuer-App (OBS-Dock)
 Mit `control.html` steuerst du das Gewinnspiel per Klick: Preis eintragen, Überschrift, Befehl und Dauer wählen, starten, verlängern, auslosen, neu ziehen und Teilnehmer entfernen. Du siehst live Timer und Teilnehmerliste.
 
+Unter **Wer darf mitmachen?** wählst du „Alle“ oder nur Subs, VIPs und/oder Mods, trägst Namen ein, die ausgeschlossen sind (z. B. Bots), und kannst dich selbst zum Testen zulassen. Das gilt auch, wenn du es während eines laufenden Gewinnspiels änderst. Unter der Teilnehmerliste steht bei jeder Chat-Nachricht, ob sie gezählt wurde und falls nicht, warum.
+
 1. `control.html` in denselben Ordner wie `giveaway.html` legen.
 2. In OBS: **Docks → Benutzerdefinierte Browser-Docks**, Name `Gewinnspiel`, URL z. B. `file:///C:/Overlays/control.html`.
 3. Das Dock frei in OBS andocken.
