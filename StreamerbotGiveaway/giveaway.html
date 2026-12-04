@@ -6,11 +6,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {
-    --accent: #9146ff;
-    --accent2: #ffb300;
-    --card: rgba(18, 16, 28, 0.88);
+    --accent: #e50914;
+    --accent2: #ffffff;
+    --card: rgba(10, 10, 10, 0.9);
     --text: #ffffff;
-    --muted: #b9b4cc;
+    --muted: #b5b5b5;
   }
   * { box-sizing: border-box; }
   html, body {
@@ -28,7 +28,7 @@
     border-radius: 24px;
     background: var(--card);
     border: 2px solid rgba(255,255,255,0.08);
-    box-shadow: 0 20px 60px rgba(0,0,0,0.45), 0 0 0 1px rgba(145,70,255,0.25) inset;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.45), 0 0 0 1px rgba(229,9,20,0.35) inset;
     text-align: center;
     transform: translateY(30px) scale(0.96); opacity: 0;
     transition: transform .45s cubic-bezier(.2,.9,.3,1.2), opacity .35s ease;
@@ -72,7 +72,7 @@
   .elig:empty { display: none; }
   .cmd {
     display: inline-block; padding: 3px 14px; margin: 0 4px; border-radius: 10px;
-    background: linear-gradient(90deg, var(--accent), #6a2bd9);
+    background: linear-gradient(90deg, var(--accent), #8a0008);
     color: #fff; font-weight: 800; font-family: Consolas, monospace; font-size: 22px;
   }
   .count { margin-top: 14px; font-size: 18px; color: var(--muted); }
@@ -95,7 +95,7 @@
   }
   .strip { position: absolute; left: 0; top: 22px; display: flex; gap: 12px; will-change: transform; z-index: 3; }
   .item {
-    --c: #9146ff;
+    --c: #e50914;
     flex: 0 0 140px; height: 156px; border-radius: 18px; position: relative; overflow: hidden;
     background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.03));
     border: 2px solid rgba(255,255,255,0.08);
@@ -143,8 +143,8 @@
   .winner-label { color: var(--muted); font-size: 18px; text-transform: uppercase; letter-spacing: 2px; }
   .winner-name {
     font-size: 48px; font-weight: 900; margin: 6px 0 4px; word-break: break-word;
-    background: linear-gradient(90deg, var(--accent2), #fff3c4, var(--accent2));
-    -webkit-background-clip: text; background-clip: text; color: transparent;
+    color: #ffffff;
+    text-shadow: 0 0 6px rgba(229,9,20,0.9), 0 0 28px rgba(229,9,20,0.75);
     animation: pop .6s cubic-bezier(.2,.9,.3,1.4);
   }
   @keyframes pop { from { transform: scale(.3); opacity: 0; } }
@@ -172,8 +172,8 @@
         <svg viewBox="0 0 200 200">
           <defs>
             <linearGradient id="grad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#9146ff"/>
-              <stop offset="100%" stop-color="#ffb300"/>
+              <stop offset="0%" stop-color="#e50914"/>
+              <stop offset="100%" stop-color="#ffffff"/>
             </linearGradient>
           </defs>
           <circle class="ring-bg" cx="100" cy="100" r="88" fill="none" stroke-width="14"/>
@@ -490,7 +490,7 @@
   function colorFor(name) {
     let h = 0;
     for (const ch of String(name)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
-    return `hsl(${h % 360}, 75%, 55%)`;
+    return `hsl(${(352 + (h % 14)) % 360}, ${60 + (h % 30)}%, ${30 + ((h >>> 5) % 26)}%)`;
   }
   function initial(name) {
     const m = String(name).match(/[\p{L}\p{N}]/u);
@@ -805,7 +805,7 @@
   function confetti() {
     const cv = $("confetti"), ctx = cv.getContext("2d");
     cv.width = innerWidth; cv.height = innerHeight;
-    const colors = ["#9146ff", "#ffb300", "#ff5d8f", "#3ee0a1", "#4fb3ff", "#ffffff"];
+    const colors = ["#e50914", "#ffffff", "#8a0008", "#ff4d4d", "#d9d9d9", "#1a1a1a"];
     const parts = Array.from({ length: 180 }, () => ({
       x: cv.width / 2 + (Math.random() - 0.5) * 200, y: cv.height / 2,
       vx: (Math.random() - 0.5) * 16, vy: -Math.random() * 16 - 4,

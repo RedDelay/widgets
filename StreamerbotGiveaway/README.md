@@ -102,7 +102,7 @@ Im Stream Deck legst du dann mit dem **Streamer.bot-Plugin** eine Taste „Run A
 | `exclude` | leer | Ausgeschlossene Namen, kommagetrennt (z. B. `nightbot,streamelements`) |
 | `allowBroadcaster` | `0` | `1` = Streamer darf selbst teilnehmen |
 | `vipControl` | `0` | `1` = VIPs dürfen auch steuern |
-| `accent` / `accent2` | `#9146ff` / `#ffb300` | Farben (als `%23ff0000` in der URL) |
+| `accent` / `accent2` | `#e50914` / `#ffffff` | Farben (als `%23ff0000` in der URL) |
 | `host` / `port` / `endpoint` / `password` | `127.0.0.1` / `8080` / `/` / leer | Streamer.bot-Verbindung |
 | `demo` | `0` | `1` = Testlauf mit Fake-Teilnehmern, `2` = Fake-Teilnehmer erst nach Start über die Steuer-App |
 

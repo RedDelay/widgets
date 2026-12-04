@@ -6,8 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {
-    --bg: #0f0d17; --panel: #1a1726; --panel2: #232033; --line: rgba(255,255,255,0.08);
-    --text: #f4f2fa; --muted: #9d97b5; --accent: #9146ff; --accent2: #ffb300;
+    --bg: #0b0b0b; --panel: #151515; --panel2: #1f1f1f; --line: rgba(255,255,255,0.08);
+    --text: #f5f5f5; --muted: #9a9a9a; --accent: #e50914; --accent2: #ffffff;
     --ok: #2fd18b; --bad: #ff5d5d;
   }
   * { box-sizing: border-box; }
@@ -41,11 +41,11 @@
   button { font: inherit; cursor: pointer; border: 0; border-radius: 12px; color: #fff; font-weight: 800; }
   button:disabled { opacity: .35; cursor: not-allowed; }
   .big { width: 100%; padding: 15px; font-size: 17px; margin-top: 14px;
-    background: linear-gradient(90deg, var(--accent), #6a2bd9); box-shadow: 0 6px 20px rgba(145,70,255,.35); }
+    background: linear-gradient(90deg, var(--accent), #8a0008); box-shadow: 0 6px 20px rgba(229,9,20,.35); }
   .big:hover:not(:disabled) { filter: brightness(1.1); }
   .btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 12px; }
   .btn { padding: 11px; background: var(--panel2); border: 1px solid var(--line); }
-  .btn.gold { background: linear-gradient(90deg, #ffb300, #ff8a00); color: #1a1200; border: 0; }
+  .btn.gold { background: linear-gradient(90deg, #ffffff, #e2e2e2); color: #111; border: 0; }
   .btn.red { background: rgba(255,93,93,.15); color: var(--bad); border-color: rgba(255,93,93,.3); }
 
   .live { display: flex; align-items: center; gap: 14px; }
@@ -56,7 +56,7 @@
   .phase { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;
     padding: 3px 8px; border-radius: 6px; background: var(--panel2); color: var(--muted); }
   .phase.running { background: rgba(47,209,139,.15); color: var(--ok); }
-  .phase.drawing, .phase.winner { background: rgba(255,179,0,.15); color: var(--accent2); }
+  .phase.drawing, .phase.winner { background: rgba(255,255,255,.12); color: var(--accent2); }
   .bar { height: 6px; border-radius: 3px; background: var(--panel2); margin-top: 12px; overflow: hidden; }
   .bar > div { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .5s linear; }
 
@@ -296,7 +296,7 @@
 
   // ---- Darstellung ----
   const PHASES = { idle: "Bereit", running: "Teilnahme offen", drawing: "Auslosung", winner: "Gewinner steht fest", empty: "Keine Teilnehmer" };
-  function colorFor(name) { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.codePointAt(0)) >>> 0; return `hsl(${h % 360}, 75%, 55%)`; }
+  function colorFor(name) { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.codePointAt(0)) >>> 0; return `hsl(${(352 + (h % 14)) % 360}, ${60 + (h % 30)}%, ${30 + ((h >>> 5) % 26)}%)`; }
   function initial(name) { const m = String(name).match(/[\p{L}\p{N}]/u); return (m ? m[0] : "?").toUpperCase(); }
   function fmt(sec) { sec = Math.max(0, Math.ceil(sec)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
 
