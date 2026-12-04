@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Gewinnspiel Overlay (Streamer.bot)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --accent: #9146ff;
+    --accent2: #ffb300;
+    --card: rgba(18, 16, 28, 0.88);
+    --text: #ffffff;
+    --muted: #b9b4cc;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    font-family: "Segoe UI", "Inter", "Helvetica Neue", Arial, sans-serif;
+    color: var(--text);
+  }
+  #stage {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #card {
+    width: 560px; padding: 28px 32px 30px;
+    border-radius: 24px;
+    background: var(--card);
+    border: 2px solid rgba(255,255,255,0.08);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.45), 0 0 0 1px rgba(145,70,255,0.25) inset;
+    text-align: center;
+    transform: translateY(30px) scale(0.96); opacity: 0;
+    transition: transform .45s cubic-bezier(.2,.9,.3,1.2), opacity .35s ease;
+    position: relative; overflow: hidden;
+  }
+  #card.visible { transform: none; opacity: 1; }
+  #card::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+  }
+  .title {
+    font-size: 30px; font-weight: 800; letter-spacing: .5px; margin: 0;
+    text-transform: uppercase;
+  }
+  .prize { font-size: 20px; color: var(--accent2); font-weight: 700; margin-top: 4px; min-height: 0; }
+  .prize:empty { display: none; }
+
+  .view { display: none; }
+  #card[data-view="running"] .v-running,
+  #card[data-view="drawing"] .v-drawing,
+  #card[data-view="winner"]  .v-winner,
+  #card[data-view="empty"]   .v-empty { display: block; }
+
+  /* Timer ring */
+  .ring-wrap { position: relative; width: 190px; height: 190px; margin: 18px auto 12px; }
+  .ring-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring-bg { stroke: rgba(255,255,255,0.1); }
+  .ring-fg { stroke: url(#grad); stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+  .time {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-size: 50px; font-weight: 800; font-variant-numeric: tabular-nums;
+  }
+  .time small { font-size: 14px; color: var(--muted); font-weight: 600; letter-spacing: 1px; text-transform: uppercase; }
+  .time.urgent { color: #ff5d5d; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { transform: scale(1.06); } }
+
+  .howto { font-size: 21px; color: var(--muted); }
+  .cmd {
+    display: inline-block; padding: 3px 14px; margin: 0 4px; border-radius: 10px;
+    background: linear-gradient(90deg, var(--accent), #6a2bd9);
+    color: #fff; font-weight: 800; font-family: Consolas, monospace; font-size: 22px;
+  }
+  .count { margin-top: 14px; font-size: 18px; color: var(--muted); }
+  .count b { color: var(--text); font-size: 24px; }
+  #recent { height: 34px; margin-top: 10px; position: relative; overflow: hidden; }
+  .chip {
+    display: inline-block; padding: 4px 12px; margin: 0 3px; border-radius: 999px;
+    background: rgba(255,255,255,0.09); font-size: 15px; font-weight: 600;
+    animation: chipIn .4s ease;
+    max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
+  }
+  @keyframes chipIn { from { transform: translateY(20px); opacity: 0; } }
+
+  /* Drawing */
+  .slot {
+    margin: 26px auto 10px; height: 80px; line-height: 80px;
+    font-size: 40px; font-weight: 800; border-radius: 16px;
+    background: rgba(255,255,255,0.06);
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 16px;
+  }
+  .sub { color: var(--muted); font-size: 18px; }
+
+  /* Winner */
+  .crown { font-size: 60px; margin-top: 10px; animation: bounce 1.2s ease infinite; }
+  @keyframes bounce { 50% { transform: translateY(-8px); } }
+  .winner-label { color: var(--muted); font-size: 18px; text-transform: uppercase; letter-spacing: 2px; }
+  .winner-name {
+    font-size: 48px; font-weight: 900; margin: 6px 0 4px; word-break: break-word;
+    background: linear-gradient(90deg, var(--accent2), #fff3c4, var(--accent2));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: pop .6s cubic-bezier(.2,.9,.3,1.4);
+  }
+  @keyframes pop { from { transform: scale(.3); opacity: 0; } }
+  .platform { font-size: 14px; color: var(--muted); }
+
+  #confetti { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+
+  #status {
+    position: absolute; left: 12px; bottom: 12px; padding: 6px 12px; border-radius: 8px;
+    background: rgba(200, 30, 30, 0.85); font-size: 14px; font-weight: 600;
+    display: none;
+  }
+  #status.show { display: block; }
+</style>
+</head>
+<body>
+<canvas id="confetti"></canvas>
+<div id="stage">
+  <div id="card" data-view="running">
+    <h1 class="title" id="title">Gewinnspiel</h1>
+    <div class="prize" id="prize"></div>
+
+    <div class="view v-running">
+      <div class="ring-wrap">
+        <svg viewBox="0 0 200 200">
+          <defs>
+            <linearGradient id="grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#9146ff"/>
+              <stop offset="100%" stop-color="#ffb300"/>
+            </linearGradient>
+          </defs>
+          <circle class="ring-bg" cx="100" cy="100" r="88" fill="none" stroke-width="14"/>
+          <circle class="ring-fg" id="ring" cx="100" cy="100" r="88" fill="none" stroke-width="14"/>
+        </svg>
+        <div class="time" id="time">5:00<small>verbleibend</small></div>
+      </div>
+      <div class="howto">Schreib <span class="cmd" id="joinCmd">!join</span> in den Chat</div>
+      <div class="count"><b id="count">0</b> <span id="countLabel">Teilnehmer</span></div>
+      <div id="recent"></div>
+    </div>
+
+    <div class="view v-drawing">
+      <div class="slot" id="slot">...</div>
+      <div class="sub">Der Gewinner wird ausgelost …</div>
+    </div>
+
+    <div class="view v-winner">
+      <div class="crown">👑</div>
+      <div class="winner-label">Gewinner</div>
+      <div class="winner-name" id="winnerName">-</div>
+      <div class="platform" id="winnerInfo"></div>
+    </div>
+
+    <div class="view v-empty">
+      <div style="font-size:56px;margin-top:14px">😢</div>
+      <div class="sub" style="font-size:22px;margin-top:8px">Niemand hat teilgenommen.</div>
+    </div>
+  </div>
+</div>
+<div id="status">Streamer.bot nicht verbunden</div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------------------------------------------------------------------------
+  // Einstellungen: alles über die URL steuerbar, z. B.
+  // giveaway.html?join=!join&duration=300&title=Gewinnspiel&chatAction=Gewinnspiel%20Chat
+  // ---------------------------------------------------------------------------
+  const q = new URLSearchParams(location.search);
+  const str = (k, d) => (q.has(k) && q.get(k) !== "" ? q.get(k) : d);
+  const num = (k, d) => { const n = parseFloat(q.get(k)); return isFinite(n) ? n : d; };
+  const bool = (k, d) => (q.has(k) ? !/^(0|false|no|nein)$/i.test(q.get(k)) : d);
+
+  const CFG = {
+    host: str("host", "127.0.0.1"),
+    port: str("port", "8080"),
+    endpoint: str("endpoint", "/"),
+    password: str("password", ""),
+    joinCmd: str("join", "!join").toLowerCase(),
+    startCmd: str("start", "!gewinnspiel").toLowerCase(),
+    drawCmd: str("draw", "!ziehen").toLowerCase(),
+    rerollCmd: str("reroll", "!reroll").toLowerCase(),
+    cancelCmd: str("cancel", "!gwstop").toLowerCase(),
+    duration: Math.max(5, num("duration", 300)),            // Sekunden
+    title: str("title", "Gewinnspiel"),
+    prize: str("prize", ""),
+    chatAction: str("chatAction", ""),                      // Name einer Streamer.bot-Aktion für Chat-Nachrichten
+    vipCanControl: bool("vipControl", false),
+    allowBroadcaster: bool("allowBroadcaster", false),      // darf der Streamer selbst teilnehmen?
+    exclude: str("exclude", "").toLowerCase().split(",").map(s => s.trim()).filter(Boolean),
+    winnerSeconds: num("winnerTime", 30),                   // 0 = Gewinner bleibt stehen
+    drawSeconds: Math.max(1, num("drawTime", 5)),
+    accent: str("accent", ""),
+    accent2: str("accent2", ""),
+    demo: bool("demo", false),
+  };
+  if (CFG.accent) document.documentElement.style.setProperty("--accent", CFG.accent);
+  if (CFG.accent2) document.documentElement.style.setProperty("--accent2", CFG.accent2);
+
+  const $ = id => document.getElementById(id);
+  const card = $("card");
+  $("joinCmd").textContent = CFG.joinCmd;
+
+  // ---------------------------------------------------------------------------
+  // Zustand (wird in localStorage gesichert, damit ein Neuladen der Quelle
+  // in OBS das laufende Gewinnspiel nicht verliert)
+  // ---------------------------------------------------------------------------
+  const STORE_KEY = "sbGiveaway:v1";
+  let S = {
+    phase: "idle",        // idle | running | drawing | winner | empty
+    endsAt: 0,
+    duration: CFG.duration,
+    title: CFG.title,
+    prize: CFG.prize,
+    entries: [],          // { key, name, platform }
+    winners: [],          // keys bereits gezogener Gewinner
+    winner: null,
+    warned: false,
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
+    if (saved && saved.phase) S = Object.assign(S, saved);
+  } catch (e) { /* ignore */ }
+  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} };
+
+  let hideTimer = null;
+  let drawTimer = null;
+
+  // ---------------------------------------------------------------------------
+  // Darstellung
+  // ---------------------------------------------------------------------------
+  const RING_LEN = 2 * Math.PI * 88;
+  $("ring").style.strokeDasharray = RING_LEN;
+
+  function fmt(sec) {
+    sec = Math.max(0, Math.ceil(sec));
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return m + ":" + String(s).padStart(2, "0");
+  }
+
+  function render() {
+    $("title").textContent = S.title || CFG.title;
+    $("prize").textContent = S.prize || "";
+    if (S.phase === "idle") { card.classList.remove("visible"); return; }
+    card.dataset.view = S.phase;
+    card.classList.add("visible");
+    if (S.phase === "running") renderRunning();
+    if (S.phase === "winner" && S.winner) {
+      $("winnerName").textContent = S.winner.name;
+      $("winnerInfo").textContent = S.winner.platform + " · aus " + S.entries.length + " Teilnehmern";
+    }
+  }
+
+  function renderRunning() {
+    const left = (S.endsAt - Date.now()) / 1000;
+    const t = $("time");
+    t.firstChild.nodeValue = fmt(left);
+    t.classList.toggle("urgent", left <= 10);
+    const frac = Math.max(0, Math.min(1, left / S.duration));
+    $("ring").style.strokeDashoffset = RING_LEN * (1 - frac);
+    $("count").textContent = S.entries.length;
+  }
+
+  function renderRecent() {
+    const box = $("recent");
+    box.innerHTML = "";
+    S.entries.slice(-3).forEach(e => {
+      const c = document.createElement("span");
+      c.className = "chip";
+      c.textContent = e.name;
+      box.appendChild(c);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ablauf
+  // ---------------------------------------------------------------------------
+  function start(minutes, prize) {
+    clearTimeout(hideTimer); clearTimeout(drawTimer);
+    const duration = minutes > 0 ? Math.round(minutes * 60) : CFG.duration;
+    S = {
+      phase: "running", endsAt: Date.now() + duration * 1000, duration,
+      title: CFG.title, prize: prize || CFG.prize,
+      entries: [], winners: [], winner: null, warned: false,
+    };
+    save(); renderRecent(); render();
+    chat(`🎉 Gewinnspiel gestartet${S.prize ? " – es gibt " + S.prize + " zu gewinnen" : ""}! Schreibt ${CFG.joinCmd} in den Chat, um mitzumachen. Ihr habt ${duration % 60 === 0 ? duration / 60 + (duration === 60 ? " Minute" : " Minuten") : duration + " Sekunden"} Zeit!`);
+  }
+
+  function join(user) {
+    if (S.phase !== "running") return;
+    if (!user.key || !user.name) return;
+    if (CFG.exclude.includes(user.login) || CFG.exclude.includes(user.name.toLowerCase())) return;
+    if (user.isBroadcaster && !CFG.allowBroadcaster) return;
+    if (S.entries.some(e => e.key === user.key)) return;
+    S.entries.push({ key: user.key, name: user.name, platform: user.platform });
+    save(); renderRecent(); renderRunning();
+  }
+
+  function closeEntries() {
+    if (S.phase !== "running") return;
+    if (S.entries.length === 0) {
+      S.phase = "empty"; save(); render();
+      chat("⏰ Die Zeit ist um, aber leider hat niemand teilgenommen.");
+      scheduleHide();
+      return;
+    }
+    chat(`⏰ Die Teilnahme ist geschlossen! ${S.entries.length} Teilnehmer. Der Gewinner wird jetzt ausgelost …`);
+    draw();
+  }
+
+  function secureRandomIndex(n) {
+    const buf = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / n) * n; // kein Modulo-Bias
+    do { crypto.getRandomValues(buf); } while (buf[0] >= limit);
+    return buf[0] % n;
+  }
+
+  function draw() {
+    const pool = S.entries.filter(e => !S.winners.includes(e.key));
+    if (pool.length === 0) {
+      chat("Es gibt keine weiteren Teilnehmer, die noch gezogen werden könnten.");
+      return;
+    }
+    clearTimeout(hideTimer); clearTimeout(drawTimer);
+    const winner = pool[secureRandomIndex(pool.length)];
+    S.phase = "drawing"; S.winner = winner; S.winners.push(winner.key);
+    save(); render();
+    animateSlot(pool, winner, () => {
+      S.phase = "winner"; save(); render(); confetti();
+      chat(`🏆 Der Gewinner ist @${winner.name}! Herzlichen Glückwunsch! 🎉`);
+      scheduleHide();
+    });
+  }
+
+  function animateSlot(pool, winner, done) {
+    const slot = $("slot");
+    const total = CFG.drawSeconds * 1000;
+    const startT = Date.now();
+    const tick = () => {
+      const p = (Date.now() - startT) / total;
+      if (p >= 1) { slot.textContent = winner.name; drawTimer = setTimeout(done, 400); return; }
+      slot.textContent = pool[Math.floor(Math.random() * pool.length)].name;
+      drawTimer = setTimeout(tick, 50 + 350 * p * p); // wird langsamer
+    };
+    tick();
+  }
+
+  function cancel() {
+    clearTimeout(hideTimer); clearTimeout(drawTimer);
+    const wasRunning = S.phase === "running";
+    S.phase = "idle"; save(); render();
+    if (wasRunning) chat("Das Gewinnspiel wurde abgebrochen.");
+  }
+
+  function scheduleHide() {
+    clearTimeout(hideTimer);
+    if (CFG.winnerSeconds > 0) {
+      hideTimer = setTimeout(() => { S.phase = "idle"; save(); render(); }, CFG.winnerSeconds * 1000);
+    }
+  }
+
+  // Sekundentakt
+  setInterval(() => {
+    if (S.phase !== "running") return;
+    const left = (S.endsAt - Date.now()) / 1000;
+    if (!S.warned && S.duration > 90 && left <= 60) {
+      S.warned = true; save();
+      chat(`⏰ Noch 1 Minute! Schnell ${CFG.joinCmd} schreiben, um beim Gewinnspiel mitzumachen.`);
+    }
+    if (left <= 0) closeEntries(); else renderRunning();
+  }, 250);
+
+  // Nach einem Neuladen mitten in der Auslosung: einfach neu auslosen lassen.
+  if (S.phase === "drawing") { S.winners.pop(); S.phase = "running"; S.endsAt = Date.now() - 1; }
+  if (S.phase === "winner" || S.phase === "empty") scheduleHide();
+  renderRecent(); render();
+
+  // ---------------------------------------------------------------------------
+  // Chat-Nachrichten verarbeiten
+  // ---------------------------------------------------------------------------
+  function normalize(source, data) {
+    // Unterstützt das Format von Streamer.bot 1.x (data.user / data.text)
+    // und das ältere 0.2.x-Format (data.message.username / data.message.message).
+    data = data || {};
+    const legacy = (data.message && typeof data.message === "object") ? data.message : null;
+    const u = data.user || {};
+    const text = typeof data.text === "string" ? data.text
+      : legacy ? legacy.message
+      : typeof data.message === "string" ? data.message : "";
+    const name = u.name || u.display_name || u.displayName || (legacy && (legacy.displayName || legacy.username)) || data.displayName || u.login || "";
+    const login = (u.login || (legacy && legacy.username) || data.username || name || "").toLowerCase();
+    const id = u.id || (legacy && legacy.userId) || data.userId || login;
+    const role = Number(u.role != null ? u.role : legacy ? legacy.role : data.role) || 0;
+    const badges = JSON.stringify(u.badges || (legacy && legacy.badges) || []).toLowerCase();
+    const isBroadcaster = role >= 4 || u.isOwner === true || badges.includes("broadcaster");
+    const isMod = isBroadcaster || role === 3 || u.isModerator === true || badges.includes("moderator");
+    const isVip = role === 2 || badges.includes("vip");
+    return {
+      platform: source, text: String(text || "").trim(),
+      key: source + ":" + id, name, login, isBroadcaster, isMod, isVip,
+    };
+  }
+
+  function handleChat(user) {
+    if (!user.text) return;
+    const parts = user.text.split(/\s+/);
+    const cmd = parts[0].toLowerCase();
+    const canControl = user.isMod || (CFG.vipCanControl && user.isVip);
+
+    if (cmd === CFG.joinCmd) return join(user);
+    if (!canControl) return;
+
+    if (cmd === CFG.startCmd) {
+      // !gewinnspiel [Minuten] [Preis …]
+      let minutes = 0, rest = parts.slice(1);
+      if (rest.length && /^\d+([.,]\d+)?$/.test(rest[0])) minutes = parseFloat(rest.shift().replace(",", "."));
+      return start(minutes, rest.join(" "));
+    }
+    if (cmd === CFG.drawCmd) {
+      if (S.phase === "running") return closeEntries();
+      if (S.phase === "winner") return draw();
+      return;
+    }
+    if (cmd === CFG.rerollCmd) { if (S.phase === "winner") draw(); return; }
+    if (cmd === CFG.cancelCmd) return cancel();
+  }
+
+  // Steuerung über Streamer.bot-Aktionen (General.Custom, z. B. per Stream Deck)
+  function handleCustom(data) {
+    const d = (data && (data.giveaway || (data.data && data.data.giveaway))) || "";
+    const minutes = Number((data && (data.minutes || (data.data && data.data.minutes))) || 0);
+    switch (String(d).toLowerCase()) {
+      case "start": return start(minutes, (data && data.prize) || "");
+      case "draw": return S.phase === "running" ? closeEntries() : (S.phase === "winner" ? draw() : null);
+      case "reroll": return S.phase === "winner" ? draw() : null;
+      case "cancel": case "stop": return cancel();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Streamer.bot WebSocket
+  // ---------------------------------------------------------------------------
+  let ws = null, retry = 1000, reqId = 0;
+  const statusEl = $("status");
+
+  function send(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      obj.id = obj.id || "gw-" + (++reqId);
+      ws.send(JSON.stringify(obj));
+    }
+  }
+
+  function chat(message) {
+    console.log("[Gewinnspiel]", message);
+    if (!CFG.chatAction) return;
+    send({
+      request: "DoAction",
+      action: { name: CFG.chatAction },
+      args: { message, gwMessage: message, gwWinner: S.winner ? S.winner.name : "", gwCount: S.entries.length },
+    });
+  }
+
+  async function sha256b64(s) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+    return btoa(String.fromCharCode(...new Uint8Array(buf)));
+  }
+
+  function subscribe() {
+    // Jede Plattform einzeln, damit ein unbekannter Eintrag die anderen nicht blockiert.
+    send({ request: "Subscribe", events: { Twitch: ["ChatMessage"] } });
+    send({ request: "Subscribe", events: { YouTube: ["Message"] } });
+    send({ request: "Subscribe", events: { Kick: ["ChatMessage"] } });
+    send({ request: "Subscribe", events: { General: ["Custom"] } });
+  }
+
+  function connect() {
+    if (CFG.demo) return;
+    const ep = CFG.endpoint.startsWith("/") ? CFG.endpoint : "/" + CFG.endpoint;
+    try { ws = new WebSocket(`ws://${CFG.host}:${CFG.port}${ep}`); }
+    catch (e) { return reconnect(); }
+
+    ws.onopen = () => { retry = 1000; statusEl.classList.remove("show"); };
+    ws.onclose = () => { statusEl.classList.add("show"); reconnect(); };
+    ws.onerror = () => { /* onclose folgt */ };
+    ws.onmessage = async (ev) => {
+      let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+
+      if (msg.request === "Hello") {
+        if (msg.authentication && CFG.password) {
+          const secret = await sha256b64(CFG.password + msg.authentication.salt);
+          const auth = await sha256b64(secret + msg.authentication.challenge);
+          send({ request: "Authenticate", authentication: auth });
+        }
+        subscribe();
+        return;
+      }
+
+      if (!msg.event || !msg.data) return;
+      const src = msg.event.source, type = msg.event.type;
+      if ((src === "Twitch" && type === "ChatMessage") ||
+          (src === "YouTube" && type === "Message") ||
+          (src === "Kick" && type === "ChatMessage")) {
+        handleChat(normalize(src, msg.data));
+      } else if (src === "General" && type === "Custom") {
+        handleCustom(msg.data);
+      }
+    };
+  }
+
+  function reconnect() {
+    setTimeout(connect, retry);
+    retry = Math.min(retry * 2, 15000);
+  }
+
+  connect();
+
+  // ---------------------------------------------------------------------------
+  // Konfetti
+  // ---------------------------------------------------------------------------
+  function confetti() {
+    const cv = $("confetti"), ctx = cv.getContext("2d");
+    cv.width = innerWidth; cv.height = innerHeight;
+    const colors = ["#9146ff", "#ffb300", "#ff5d8f", "#3ee0a1", "#4fb3ff", "#ffffff"];
+    const parts = Array.from({ length: 180 }, () => ({
+      x: cv.width / 2 + (Math.random() - 0.5) * 200, y: cv.height / 2,
+      vx: (Math.random() - 0.5) * 16, vy: -Math.random() * 16 - 4,
+      r: Math.random() * 6 + 4, c: colors[Math.floor(Math.random() * colors.length)],
+      a: Math.random() * Math.PI, va: (Math.random() - 0.5) * 0.3,
+    }));
+    const t0 = performance.now();
+    (function frame(t) {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      parts.forEach(p => {
+        p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.a += p.va;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a);
+        ctx.fillStyle = p.c; ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); ctx.restore();
+      });
+      if (t - t0 < 4500) requestAnimationFrame(frame); else ctx.clearRect(0, 0, cv.width, cv.height);
+    })(t0);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Demo-Modus (?demo=1): spielt ein Gewinnspiel ohne Streamer.bot durch
+  // ---------------------------------------------------------------------------
+  if (CFG.demo) {
+    const names = ["PixelPanda", "NachtEule", "Kekskrümel", "LuckyLuke", "GamerGirl92", "TurboTom", "SchokoBär", "xXSniperXx", "MiaMaus", "Captain_Kaffee"];
+    const fake = (n, i) => normalize("Twitch", { user: { id: "demo" + i, login: n.toLowerCase(), name: n, role: 1 }, text: CFG.joinCmd });
+    const mod = normalize("Twitch", { user: { id: "mod", login: "mod", name: "Mod", role: 3 }, text: "" });
+    handleChat(Object.assign({}, mod, { text: CFG.startCmd + " " + (CFG.duration / 60) }));
+    names.forEach((n, i) => setTimeout(() => handleChat(fake(n, i)), 700 + i * 900));
+    window.gw = { handleChat, normalize, start, draw, closeEntries, cancel, state: () => S };
+  }
+})();
+</script>
+</body>
+</html>
