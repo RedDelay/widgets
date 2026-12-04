@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Gewinnspiel Overlay (Streamer.bot)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --accent: #e50914;
+    --accent2: #ffffff;
+    --card: rgba(10, 10, 10, 0.9);
+    --text: #ffffff;
+    --muted: #b5b5b5;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    font-family: "Segoe UI", "Inter", "Helvetica Neue", Arial, sans-serif;
+    color: var(--text);
+  }
+  #stage {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #card {
+    width: 560px; padding: 28px 32px 30px;
+    border-radius: 24px;
+    background: var(--card);
+    border: 2px solid rgba(255,255,255,0.08);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.45), 0 0 0 1px rgba(229,9,20,0.35) inset;
+    text-align: center;
+    transform: translateY(30px) scale(0.96); opacity: 0;
+    transition: transform .45s cubic-bezier(.2,.9,.3,1.2), opacity .35s ease;
+    position: relative; overflow: hidden;
+  }
+  #card.visible { transform: none; opacity: 1; }
+  #card::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+  }
+  .title {
+    font-size: 30px; font-weight: 800; letter-spacing: .5px; margin: 0;
+    text-transform: uppercase;
+  }
+  .prize { font-size: 20px; color: var(--accent2); font-weight: 700; margin-top: 4px; min-height: 0; }
+  .prize:empty { display: none; }
+
+  .view { display: none; }
+  #card[data-view="running"] .v-running,
+  #card[data-view="drawing"] .v-drawing,
+  #card[data-view="winner"]  .v-winner,
+  #card[data-view="empty"]   .v-empty { display: block; }
+
+  /* Timer ring */
+  .ring-wrap { position: relative; width: 190px; height: 190px; margin: 18px auto 12px; }
+  .ring-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring-bg { stroke: rgba(255,255,255,0.1); }
+  .ring-fg { stroke: url(#grad); stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+  .time {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-size: 50px; font-weight: 800; font-variant-numeric: tabular-nums;
+  }
+  .time small { font-size: 14px; color: var(--muted); font-weight: 600; letter-spacing: 1px; text-transform: uppercase; }
+  .time.urgent { color: #ff5d5d; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { transform: scale(1.06); } }
+
+  .howto { font-size: 21px; color: var(--muted); }
+  .elig { display: inline-block; margin-top: 10px; padding: 3px 12px; border-radius: 999px; font-size: 15px; font-weight: 700;
+    color: var(--accent2); background: color-mix(in srgb, var(--accent2) 14%, transparent); }
+  .elig:empty { display: none; }
+  .cmd {
+    display: inline-block; padding: 3px 14px; margin: 0 4px; border-radius: 10px;
+    background: linear-gradient(90deg, var(--accent), #8a0008);
+    color: #fff; font-weight: 800; font-family: Consolas, monospace; font-size: 22px;
+  }
+  .count { margin-top: 14px; font-size: 18px; color: var(--muted); }
+  .count b { color: var(--text); font-size: 24px; }
+  #recent { height: 34px; margin-top: 10px; position: relative; overflow: hidden; }
+  .chip {
+    display: inline-block; padding: 4px 12px; margin: 0 3px; border-radius: 999px;
+    background: rgba(255,255,255,0.09); font-size: 15px; font-weight: 600;
+    animation: chipIn .4s ease;
+    max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
+  }
+  @keyframes chipIn { from { transform: translateY(20px); opacity: 0; } }
+
+  /* Drawing: Walze mit Namenskarten */
+  #card[data-view="drawing"] { width: 900px; }
+  .reel {
+    position: relative; height: 200px; margin: 20px -32px 14px; overflow: hidden;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 86%, transparent 100%);
+            mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 86%, transparent 100%);
+  }
+  .strip { position: absolute; left: 0; top: 22px; display: flex; gap: 12px; will-change: transform; z-index: 3; }
+  .item {
+    --c: #e50914;
+    flex: 0 0 140px; height: 156px; border-radius: 18px; position: relative; overflow: hidden;
+    background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.03));
+    border: 2px solid rgba(255,255,255,0.08);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    transition: transform .18s ease, opacity .5s ease, border-color .18s, box-shadow .3s;
+  }
+  .item::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--c);
+    box-shadow: 0 0 16px var(--c);
+  }
+  .avatar {
+    width: 66px; height: 66px; border-radius: 50%; background: var(--c);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 30px; font-weight: 900; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.35);
+    box-shadow: 0 0 22px color-mix(in srgb, var(--c) 60%, transparent);
+  }
+  .item .nm {
+    font-size: 16px; font-weight: 700; max-width: 124px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .item.hit { border-color: rgba(255,255,255,0.45); transform: translateY(-4px); }
+  .reel.done .item { opacity: .22; }
+  .reel.done .item.won {
+    opacity: 1; transform: scale(1.14); border-color: var(--accent2);
+    box-shadow: 0 0 34px color-mix(in srgb, var(--accent2) 70%, transparent);
+    animation: wonGlow 1s ease-in-out infinite alternate;
+  }
+  @keyframes wonGlow { to { box-shadow: 0 0 60px var(--accent2); } }
+  .marker {
+    position: absolute; left: 50%; top: 8px; bottom: 8px; width: 4px; margin-left: -2px; z-index: 2;
+    background: var(--accent2); border-radius: 2px; box-shadow: 0 0 14px var(--accent2);
+  }
+  .marker::before, .marker::after {
+    content: ""; position: absolute; left: 50%; margin-left: -11px;
+    border-left: 11px solid transparent; border-right: 11px solid transparent;
+  }
+  .marker::before { top: -8px; border-top: 14px solid var(--accent2); }
+  .marker::after { bottom: -8px; border-bottom: 14px solid var(--accent2); }
+  .sub { color: var(--muted); font-size: 18px; }
+  .winner-avatar { margin: 14px auto 6px; width: 96px; height: 96px; font-size: 44px; animation: pop .6s cubic-bezier(.2,.9,.3,1.4); }
+
+  /* Winner */
+  .crown { font-size: 60px; margin-top: 10px; animation: bounce 1.2s ease infinite; }
+  @keyframes bounce { 50% { transform: translateY(-8px); } }
+  .winner-label { color: var(--muted); font-size: 18px; text-transform: uppercase; letter-spacing: 2px; }
+  .winner-name {
+    font-size: 48px; font-weight: 900; margin: 6px 0 4px; word-break: break-word;
+    color: #ffffff;
+    text-shadow: 0 0 6px rgba(229,9,20,0.9), 0 0 28px rgba(229,9,20,0.75);
+    animation: pop .6s cubic-bezier(.2,.9,.3,1.4);
+  }
+  @keyframes pop { from { transform: scale(.3); opacity: 0; } }
+  .platform { font-size: 14px; color: var(--muted); }
+
+  #confetti { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+
+  #status {
+    position: absolute; left: 12px; bottom: 12px; padding: 6px 12px; border-radius: 8px;
+    background: rgba(200, 30, 30, 0.85); font-size: 14px; font-weight: 600;
+    display: none;
+  }
+  #status.show { display: block; }
+</style>
+</head>
+<body>
+<canvas id="confetti"></canvas>
+<div id="stage">
+  <div id="card" data-view="running">
+    <h1 class="title" id="title">Gewinnspiel</h1>
+    <div class="prize" id="prize"></div>
+
+    <div class="view v-running">
+      <div class="ring-wrap">
+        <svg viewBox="0 0 200 200">
+          <defs>
+            <linearGradient id="grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#e50914"/>
+              <stop offset="100%" stop-color="#ffffff"/>
+            </linearGradient>
+          </defs>
+          <circle class="ring-bg" cx="100" cy="100" r="88" fill="none" stroke-width="14"/>
+          <circle class="ring-fg" id="ring" cx="100" cy="100" r="88" fill="none" stroke-width="14"/>
+        </svg>
+        <div class="time" id="time">5:00<small>verbleibend</small></div>
+      </div>
+      <div class="howto">Schreib <span class="cmd" id="joinCmd">!join</span> in den Chat</div>
+      <div class="elig" id="elig"></div>
+      <div class="count"><b id="count">0</b> <span id="countLabel">Teilnehmer</span></div>
+      <div id="recent"></div>
+    </div>
+
+    <div class="view v-drawing">
+      <div class="reel" id="reel"><div class="marker"></div><div class="strip" id="strip"></div></div>
+      <div class="sub" id="drawSub">Der Gewinner wird ausgelost …</div>
+    </div>
+
+    <div class="view v-winner">
+      <div class="avatar winner-avatar" id="winnerAvatar"></div>
+      <div class="winner-label">👑 Gewinner 👑</div>
+      <div class="winner-name" id="winnerName">-</div>
+      <div class="platform" id="winnerInfo"></div>
+    </div>
+
+    <div class="view v-empty">
+      <div style="font-size:56px;margin-top:14px">😢</div>
+      <div class="sub" style="font-size:22px;margin-top:8px">Niemand hat teilgenommen.</div>
+    </div>
+  </div>
+</div>
+<div id="status">Streamer.bot nicht verbunden</div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------------------------------------------------------------------------
+  // Einstellungen: alles über die URL steuerbar, z. B.
+  // giveaway.html?join=!join&duration=300&title=Gewinnspiel&chatAction=Gewinnspiel%20Chat
+  // ---------------------------------------------------------------------------
+  const q = new URLSearchParams(location.search);
+  const str = (k, d) => (q.has(k) && q.get(k) !== "" ? q.get(k) : d);
+  const num = (k, d) => { const n = parseFloat(q.get(k)); return isFinite(n) ? n : d; };
+  const bool = (k, d) => (q.has(k) ? !/^(0|false|no|nein)$/i.test(q.get(k)) : d);
+
+  const CFG = {
+    host: str("host", "127.0.0.1"),
+    port: str("port", "8080"),
+    endpoint: str("endpoint", "/"),
+    password: str("password", ""),
+    joinCmd: str("join", "!join").toLowerCase(),
+    startCmd: str("start", "!gewinnspiel").toLowerCase(),
+    drawCmd: str("draw", "!ziehen").toLowerCase(),
+    rerollCmd: str("reroll", "!reroll").toLowerCase(),
+    cancelCmd: str("cancel", "!gwstop").toLowerCase(),
+    duration: Math.max(5, num("duration", 300)),            // Sekunden
+    title: str("title", "Gewinnspiel"),
+    prize: str("prize", ""),
+    chatAction: str("chatAction", ""),
+    followAction: str("followAction", "Gewinnspiel Follow-Check"), // Streamer.bot-Aktion, die prüft, ob jemand folgt                      // Name einer Streamer.bot-Aktion für Chat-Nachrichten
+    vipCanControl: bool("vipControl", false),
+    chatControl: bool("chatControl", false),               // Steuerbefehle im Chat (!gewinnspiel …) erlauben?
+    allowBroadcaster: bool("allowBroadcaster", false),      // darf der Streamer selbst teilnehmen?
+    exclude: str("exclude", "").toLowerCase().split(",").map(s => s.trim()).filter(Boolean),
+    winnerSeconds: num("winnerTime", 30),                   // 0 = Gewinner bleibt stehen
+    drawSeconds: Math.max(2, num("drawTime", 7)),
+    sound: bool("sound", true),
+    volume: Math.max(0, Math.min(1, num("volume", 0.35))),
+    accent: str("accent", ""),
+    accent2: str("accent2", ""),
+    demo: bool("demo", false),
+  };
+  if (CFG.accent) document.documentElement.style.setProperty("--accent", CFG.accent);
+  if (CFG.accent2) document.documentElement.style.setProperty("--accent2", CFG.accent2);
+
+  const $ = id => document.getElementById(id);
+  const card = $("card");
+  $("joinCmd").textContent = CFG.joinCmd;
+
+  // ---------------------------------------------------------------------------
+  // Zustand (wird in localStorage gesichert, damit ein Neuladen der Quelle
+  // in OBS das laufende Gewinnspiel nicht verliert)
+  // ---------------------------------------------------------------------------
+  const STORE_KEY = "sbGiveaway:v1";
+  let S = {
+    phase: "idle",        // idle | running | drawing | winner | empty
+    endsAt: 0,
+    duration: CFG.duration,
+    title: CFG.title,
+    prize: CFG.prize,
+    entries: [],          // { key, name, platform }
+    winners: [],          // keys bereits gezogener Gewinner
+    winner: null,
+    warned: false,
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
+    if (saved && saved.phase) S = Object.assign(S, saved);
+  } catch (e) { /* ignore */ }
+  const JOIN = () => (S.joinCmd || CFG.joinCmd);
+
+  // Verbindung zur Steuer-App (control.html, z. B. als OBS-Dock)
+  const CMD_KEY = "sbGiveaway:cmd";
+  const bc = ("BroadcastChannel" in window) ? new BroadcastChannel("sb-giveaway") : null;
+  function publish() {
+    const msg = { type: "state", state: S, now: Date.now(), joinCmd: JOIN(), connected: !!(window.__sbConnected), demo: CFG.demo, lastChat: window.__lastChat || null };
+    if (bc) bc.postMessage(msg);
+  }
+  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} publish(); };
+
+  let hideTimer = null;
+  let drawTimer = null;
+
+  // ---------------------------------------------------------------------------
+  // Darstellung
+  // ---------------------------------------------------------------------------
+  const RING_LEN = 2 * Math.PI * 88;
+  $("ring").style.strokeDasharray = RING_LEN;
+
+  function fmt(sec) {
+    sec = Math.max(0, Math.ceil(sec));
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return m + ":" + String(s).padStart(2, "0");
+  }
+
+  function render() {
+    $("title").textContent = S.title || CFG.title;
+    $("joinCmd").textContent = JOIN();
+    const et = eligText(S.eligible);
+    $("elig").textContent = et ? "Nur für " + et : "";
+    $("prize").textContent = S.prize || "";
+    if (S.phase === "idle") { card.classList.remove("visible"); return; }
+    card.dataset.view = S.phase;
+    card.classList.add("visible");
+    if (S.phase === "running") renderRunning();
+    if (S.phase === "winner" && S.winner) {
+      $("winnerName").textContent = S.winner.name;
+      const av = $("winnerAvatar");
+      av.textContent = initial(S.winner.name);
+      av.style.setProperty("--c", colorFor(S.winner.name));
+      $("winnerInfo").textContent = S.winner.platform + " · aus " + S.entries.length + " Teilnehmern";
+    }
+  }
+
+  function renderRunning() {
+    const left = (S.endsAt - Date.now()) / 1000;
+    const t = $("time");
+    t.firstChild.nodeValue = fmt(left);
+    t.classList.toggle("urgent", left <= 10);
+    const frac = Math.max(0, Math.min(1, left / S.duration));
+    $("ring").style.strokeDashoffset = RING_LEN * (1 - frac);
+    $("count").textContent = S.entries.length;
+  }
+
+  function renderRecent() {
+    const box = $("recent");
+    box.innerHTML = "";
+    S.entries.slice(-3).forEach(e => {
+      const c = document.createElement("span");
+      c.className = "chip";
+      c.textContent = e.name;
+      box.appendChild(c);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ablauf
+  // ---------------------------------------------------------------------------
+  function eligText(el) {
+    if (!el || el.mode !== "custom") return "";
+    const parts = [];
+    if (el.followers) parts.push("Follower");
+    if (el.subs) parts.push("Subs");
+    if (el.vips) parts.push("VIPs");
+    if (el.mods) parts.push("Mods");
+    return parts.length ? parts.join(", ").replace(/, ([^,]*)$/, " & $1") : "niemand";
+  }
+  function cleanEligible(e) {
+    if (!e || e.mode !== "custom") return { mode: "all" };
+    return { mode: "custom", followers: !!e.followers, subs: !!e.subs, vips: !!e.vips, mods: !!e.mods };
+  }
+  function cleanExclude(x) {
+    return String(x || "").toLowerCase().split(/[\s,;]+/).map(s => s.replace(/^@/, "").trim()).filter(Boolean);
+  }
+
+  // Zuletzt in der Steuer-App gewählte Einstellungen gelten auch für Starts per Chat-Befehl.
+  const OPTS_KEY = "sbGiveaway:lastOpts";
+  function lastOpts() { try { return JSON.parse(localStorage.getItem(OPTS_KEY) || "{}"); } catch (e) { return {}; } }
+  function rememberOpts(o) {
+    const cur = lastOpts();
+    ["join", "title", "allowBroadcaster", "eligible", "exclude", "prize", "minutes"].forEach(k => { if (o[k] != null) cur[k] = o[k]; });
+    try { localStorage.setItem(OPTS_KEY, JSON.stringify(cur)); } catch (e) {}
+  }
+
+  function start(minutes, prize, opts) {
+    opts = Object.assign({}, lastOpts(), opts || {});
+    Object.keys(opts).forEach(k => opts[k] === undefined && delete opts[k]);
+    clearTimeout(hideTimer); clearTimeout(drawTimer);
+    const duration = minutes > 0 ? Math.round(minutes * 60) : CFG.duration;
+    let join = String(opts.join || CFG.joinCmd).trim().toLowerCase().split(/\s+/)[0];
+    if (!join) join = CFG.joinCmd;
+    S = {
+      phase: "running", endsAt: Date.now() + duration * 1000, duration,
+      title: opts.title || CFG.title, prize: prize || CFG.prize, joinCmd: join,
+      allowBroadcaster: opts.allowBroadcaster != null ? !!opts.allowBroadcaster : CFG.allowBroadcaster,
+      eligible: cleanEligible(opts.eligible), exclude: cleanExclude(opts.exclude),
+      entries: [], winners: [], winner: null, warned: false,
+    };
+    save(); renderRecent(); render();
+    if (CFG.demo && window.__demoJoins) window.__demoJoins();
+    chat(`🎉 Gewinnspiel gestartet${S.prize ? " – es gibt " + S.prize + " zu gewinnen" : ""}! ${S.eligible.mode === "custom" ? "Mitmachen dürfen nur " + eligText(S.eligible) + ": " : ""}Schreibt ${JOIN()} in den Chat, um mitzumachen. Ihr habt ${duration % 60 === 0 ? duration / 60 + (duration === 60 ? " Minute" : " Minuten") : duration + " Sekunden"} Zeit!`);
+  }
+
+  // Gibt zurück, warum jemand (nicht) gezählt wurde – wird in der Steuer-App angezeigt.
+  function join(user) {
+    if (S.phase !== "running") return "kein Gewinnspiel offen";
+    if (!user.key || !user.name) return "unbekannter Absender";
+    const excl = CFG.exclude.concat(S.exclude || []);
+    if (excl.includes(user.login) || excl.includes(user.name.toLowerCase())) return "nicht gezählt: steht auf der Ausschlussliste";
+    const allowB = S.allowBroadcaster != null ? S.allowBroadcaster : CFG.allowBroadcaster;
+    if (user.isBroadcaster && !allowB) return "nicht gezählt: Streamer darf nicht mitmachen";
+    const el = S.eligible;
+    if (el && el.mode === "custom" && !user.isBroadcaster) {
+      const ok = (el.subs && user.isSub) || (el.vips && user.isVip) || (el.mods && user.isMod);
+      if (!ok && el.followers) {
+        if (S.entries.some(e => e.key === user.key)) return "ist schon dabei";
+        return checkFollow(user);
+      }
+      if (!ok) return "nicht gezählt: nur " + eligText(el);
+    }
+    return addEntry(user);
+  }
+
+  function addEntry(user) {
+    if (S.entries.some(e => e.key === user.key)) return "ist schon dabei";
+    S.entries.push({ key: user.key, name: user.name, platform: user.platform });
+    save(); renderRecent(); renderRunning();
+    return "gezählt ✓";
+  }
+
+  // Follower-Prüfung: Twitch liefert im Chat nicht mit, ob jemand folgt. Deshalb fragt das
+  // Overlay die Streamer.bot-Aktion "Gewinnspiel Follow-Check", die per C# nachsieht und das
+  // Ergebnis per WebsocketBroadcastJson zurückschickt (siehe README).
+  const followCache = {};          // userId -> true/false
+  const followPending = {};        // userId -> { user, timer }
+  function checkFollow(user) {
+    if (user.platform !== "Twitch") return "nicht gezählt: Follower-Prüfung geht nur bei Twitch";
+    if (followCache[user.id] === true) return addEntry(user);
+    if (followCache[user.id] === false) return "nicht gezählt: folgt dem Kanal nicht";
+    if (followPending[user.id]) return "Follow wird geprüft …";
+    if (!(ws && ws.readyState === WebSocket.OPEN)) return "nicht gezählt: keine Verbindung zu Streamer.bot";
+    followPending[user.id] = {
+      user,
+      timer: setTimeout(() => {
+        delete followPending[user.id];
+        setLast(user, "nicht gezählt: Follow-Check antwortet nicht (Streamer.bot-Aktion „" + CFG.followAction + "“ fehlt?)");
+      }, 6000),
+    };
+    send({ request: "DoAction", action: { name: CFG.followAction }, args: { gwUserId: user.id, gwUserLogin: user.login } });
+    return "Follow wird geprüft …";
+  }
+  function onFollowResult(d) {
+    const id = String(d.userId || d.gwUserId || "");
+    const following = d.following === true || d.following === "true" || d.following === "True";
+    followCache[id] = following;
+    const p = followPending[id];
+    if (!p) return;
+    clearTimeout(p.timer); delete followPending[id];
+    setLast(p.user, following ? addEntry(p.user) : "nicht gezählt: folgt dem Kanal nicht");
+  }
+  function setLast(user, note) {
+    window.__lastChat = { name: user.name, platform: user.platform, text: user.text, note, at: Date.now() };
+    publish();
+  }
+
+  function closeEntries() {
+    if (S.phase !== "running") return;
+    if (S.entries.length === 0) {
+      S.phase = "empty"; save(); render();
+      chat("⏰ Die Zeit ist um, aber leider hat niemand teilgenommen.");
+      scheduleHide();
+      return;
+    }
+    chat(`⏰ Die Teilnahme ist geschlossen! ${S.entries.length} Teilnehmer. Der Gewinner wird jetzt ausgelost …`);
+    draw();
+  }
+
+  function secureRandomIndex(n) {
+    const buf = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / n) * n; // kein Modulo-Bias
+    do { crypto.getRandomValues(buf); } while (buf[0] >= limit);
+    return buf[0] % n;
+  }
+
+  function draw() {
+    const pool = S.entries.filter(e => !S.winners.includes(e.key));
+    if (pool.length === 0) {
+      chat("Es gibt keine weiteren Teilnehmer, die noch gezogen werden könnten.");
+      return;
+    }
+    clearTimeout(hideTimer); clearTimeout(drawTimer);
+    const winner = pool[secureRandomIndex(pool.length)];
+    S.phase = "drawing"; S.winner = winner; S.winners.push(winner.key);
+    save(); render();
+    animateSlot(pool, winner, () => {
+      S.phase = "winner"; save(); render(); confetti();
+      chat(`🏆 Der Gewinner ist @${winner.name}! Herzlichen Glückwunsch! 🎉`);
+      scheduleHide();
+    });
+  }
+
+  // Farbe und Initiale pro Name (immer gleich für denselben Namen)
+  function colorFor(name) {
+    let h = 0;
+    for (const ch of String(name)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    return `hsl(${(352 + (h % 14)) % 360}, ${60 + (h % 30)}%, ${30 + ((h >>> 5) % 26)}%)`;
+  }
+  function initial(name) {
+    const m = String(name).match(/[\p{L}\p{N}]/u);
+    return (m ? m[0] : "?").toUpperCase();
+  }
+
+  function makeItem(entry) {
+    const el = document.createElement("div");
+    el.className = "item";
+    el.style.setProperty("--c", colorFor(entry.name));
+    const av = document.createElement("div");
+    av.className = "avatar"; av.textContent = initial(entry.name);
+    const nm = document.createElement("div");
+    nm.className = "nm"; nm.textContent = entry.name;
+    el.append(av, nm);
+    return el;
+  }
+
+  // Sound (kurzes Ticken beim Vorbeilaufen, Fanfare beim Gewinner)
+  let audio = null;
+  function beep(freq, dur, type, vol, when) {
+    if (!CFG.sound || CFG.volume <= 0) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const t = audio.currentTime + (when || 0);
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = type || "triangle"; o.frequency.value = freq;
+      g.gain.setValueAtTime((vol || 1) * CFG.volume, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(audio.destination);
+      o.start(t); o.stop(t + dur + 0.02);
+    } catch (e) { /* kein Audio verfügbar */ }
+  }
+  const tick = () => beep(1400, 0.04, "square", 0.25);
+  const fanfare = () => [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.35, "triangle", 0.7, i * 0.11));
+
+  function animateSlot(pool, winner, done) {
+    const reel = $("reel"), strip = $("strip");
+    const ITEM = 140, STEP = 152, COUNT = 56, WIN_IDX = 48;
+    $("drawSub").textContent = `Der Gewinner wird aus ${S.entries.length} Teilnehmern ausgelost …`;
+    reel.classList.remove("done");
+    strip.innerHTML = "";
+    const items = [];
+    for (let i = 0; i < COUNT; i++) {
+      let e = i === WIN_IDX ? winner : pool[Math.floor(Math.random() * pool.length)];
+      // Direkt neben dem Gewinner möglichst andere Namen, damit es eindeutig wirkt
+      if (i !== WIN_IDX && Math.abs(i - WIN_IDX) <= 1 && pool.length > 1) {
+        while (e.key === winner.key) e = pool[Math.floor(Math.random() * pool.length)];
+      }
+      const el = makeItem(e);
+      strip.appendChild(el); items.push(el);
+    }
+    const center = reel.clientWidth / 2;
+    const jitter = (Math.random() - 0.5) * ITEM * 0.7;   // landet nicht immer exakt mittig
+    const target = -(WIN_IDX * STEP + ITEM / 2 - center) + jitter;
+    const dur = CFG.drawSeconds;
+
+    strip.style.transition = "none";
+    strip.style.transform = "translateX(0px)";
+    void strip.offsetWidth;
+    strip.style.transition = `transform ${dur}s cubic-bezier(0.06, 0.72, 0.12, 1)`;
+    strip.style.transform = `translateX(${target}px)`;
+
+    let last = -1, finished = false, raf = 0;
+    const loop = () => {
+      const x = new DOMMatrixReadOnly(getComputedStyle(strip).transform).m41;
+      const idx = Math.floor((center - x + 6) / STEP);
+      if (idx !== last && idx >= 0 && idx < COUNT) {
+        if (last >= 0) items[last].classList.remove("hit");
+        items[idx].classList.add("hit");
+        last = idx; tick();
+      }
+      if (!finished) raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+
+    const finish = () => {
+      if (finished) return;
+      finished = true; cancelAnimationFrame(raf);
+      items.forEach(el => el.classList.remove("hit"));
+      reel.classList.add("done");
+      items[WIN_IDX].classList.add("won");
+      fanfare();
+      drawTimer = setTimeout(done, 1800);
+    };
+    const onEnd = (e) => {
+      if (e.target !== strip || e.propertyName !== "transform") return; // Übergänge der Karten ignorieren
+      strip.removeEventListener("transitionend", onEnd);
+      finish();
+    };
+    strip.addEventListener("transitionend", onEnd);
+    drawTimer = setTimeout(finish, dur * 1000 + 300);
+  }
+
+  function cancel() {
+    clearTimeout(hideTimer); clearTimeout(drawTimer);
+    const wasRunning = S.phase === "running";
+    S.phase = "idle"; save(); render();
+    if (wasRunning) chat("Das Gewinnspiel wurde abgebrochen.");
+  }
+
+  function scheduleHide() {
+    clearTimeout(hideTimer);
+    if (CFG.winnerSeconds > 0) {
+      hideTimer = setTimeout(() => { S.phase = "idle"; save(); render(); }, CFG.winnerSeconds * 1000);
+    }
+  }
+
+  // Sekundentakt
+  setInterval(() => {
+    if (S.phase !== "running") return;
+    const left = (S.endsAt - Date.now()) / 1000;
+    if (!S.warned && S.duration > 90 && left <= 60) {
+      S.warned = true; save();
+      chat(`⏰ Noch 1 Minute! Schnell ${JOIN()} schreiben, um beim Gewinnspiel mitzumachen.`);
+    }
+    if (left <= 0) closeEntries(); else renderRunning();
+  }, 250);
+
+  // Nach einem Neuladen mitten in der Auslosung: einfach neu auslosen lassen.
+  if (S.phase === "drawing") { S.winners.pop(); S.phase = "running"; S.endsAt = Date.now() - 1; }
+  if (S.phase === "winner" || S.phase === "empty") scheduleHide();
+  renderRecent(); render();
+
+  // ---------------------------------------------------------------------------
+  // Chat-Nachrichten verarbeiten
+  // ---------------------------------------------------------------------------
+  function normalize(source, data) {
+    // Unterstützt das Format von Streamer.bot 1.x (data.user / data.text)
+    // und das ältere 0.2.x-Format (data.message.username / data.message.message).
+    data = data || {};
+    const legacy = (data.message && typeof data.message === "object") ? data.message : null;
+    const u = data.user || {};
+    const text = typeof data.text === "string" ? data.text
+      : legacy ? legacy.message
+      : typeof data.message === "string" ? data.message : "";
+    const name = u.name || u.display_name || u.displayName || (legacy && (legacy.displayName || legacy.username)) || data.displayName || u.login || "";
+    const login = (u.login || (legacy && legacy.username) || data.username || name || "").toLowerCase();
+    const id = u.id || (legacy && legacy.userId) || data.userId || login;
+    const role = Number(u.role != null ? u.role : legacy ? legacy.role : data.role) || 0;
+    const badges = JSON.stringify(u.badges || (legacy && legacy.badges) || []).toLowerCase();
+    const isBroadcaster = role >= 4 || u.isOwner === true || badges.includes("broadcaster");
+    const isMod = isBroadcaster || role === 3 || u.isModerator === true || badges.includes("moderator");
+    const isVip = role === 2 || badges.includes("vip");
+    const isSub = u.subscribed === true || u.isSubscribed === true || u.isSponsor === true ||
+      !!(legacy && legacy.subscriber) || data.subscriber === true ||
+      badges.includes("subscriber") || badges.includes("founder");
+    return {
+      platform: source, text: String(text || "").trim(),
+      key: source + ":" + id, id: String(id), name, login, isBroadcaster, isMod, isVip, isSub,
+    };
+  }
+
+  function handleChat(user) {
+    if (!user.text) return;
+    const parts = user.text.split(/\s+/);
+    const cmd = parts[0].toLowerCase();
+    const canControl = user.isMod || (CFG.vipCanControl && user.isVip);
+
+    if (cmd === JOIN()) {
+      window.__lastChat = { name: user.name, platform: user.platform, text: user.text, note: join(user), at: Date.now() };
+      return publish();
+    }
+    window.__lastChat = { name: user.name, platform: user.platform, text: user.text, note: "kein Teilnahme-Befehl", at: Date.now() };
+    publish();
+    // Starten/Auslosen nur über OBS-Dock oder Stream Deck, außer ?chatControl=1
+    if (!CFG.chatControl || !canControl) return;
+
+    if (cmd === CFG.startCmd) {
+      // !gewinnspiel [Minuten] [Preis …]
+      let minutes = 0, rest = parts.slice(1);
+      if (rest.length && /^\d+([.,]\d+)?$/.test(rest[0])) minutes = parseFloat(rest.shift().replace(",", "."));
+      return start(minutes, rest.join(" "));
+    }
+    if (cmd === CFG.drawCmd) {
+      if (S.phase === "running") return closeEntries();
+      if (S.phase === "winner") return draw();
+      return;
+    }
+    if (cmd === CFG.rerollCmd) { if (S.phase === "winner") draw(); return; }
+    if (cmd === CFG.cancelCmd) return cancel();
+  }
+
+  // Befehle aus der Steuer-App
+  function handleControl(m) {
+    if (!m || typeof m !== "object") return;
+    switch (m.type) {
+      case "hello": return publish();
+      case "start": rememberOpts(m); return start(Number(m.minutes) || 0, String(m.prize || ""), { title: m.title, join: m.join, allowBroadcaster: m.allowBroadcaster, eligible: m.eligible, exclude: m.exclude });
+      case "eligibility":
+        rememberOpts(m);
+        S.eligible = cleanEligible(m.eligible); S.exclude = cleanExclude(m.exclude);
+        if (m.allowBroadcaster != null) S.allowBroadcaster = !!m.allowBroadcaster;
+        save(); render(); return;
+      case "allowBroadcaster": S.allowBroadcaster = !!m.value; save(); return;
+      case "draw": return S.phase === "running" ? closeEntries() : (S.phase === "winner" ? draw() : null);
+      case "reroll": return S.phase === "winner" ? draw() : null;
+      case "cancel": return cancel();
+      case "hide": if (S.phase === "winner" || S.phase === "empty") { clearTimeout(hideTimer); S.phase = "idle"; save(); render(); } return;
+      case "extend":
+        if (S.phase === "running") { S.endsAt += (Number(m.seconds) || 60) * 1000; S.duration += (Number(m.seconds) || 60); S.warned = false; save(); renderRunning(); }
+        return;
+      case "remove":
+        S.entries = S.entries.filter(e => e.key !== m.key); save(); renderRecent(); if (S.phase === "running") renderRunning();
+        return;
+    }
+  }
+  if (bc) bc.onmessage = (e) => handleControl(e.data);
+  window.addEventListener("storage", (e) => {
+    if (e.key === CMD_KEY && e.newValue) { try { handleControl(JSON.parse(e.newValue)); } catch (err) {} }
+  });
+  setInterval(publish, 2000);
+
+  // Steuerung über Streamer.bot-Aktionen (General.Custom, z. B. per Stream Deck)
+  function handleCustom(data) {
+    if (data && data.giveawayFollow) return onFollowResult(data);
+    const d = (data && (data.giveaway || (data.data && data.data.giveaway))) || "";
+    const minutes = Number((data && (data.minutes || (data.data && data.data.minutes))) || 0);
+    switch (String(d).toLowerCase()) {
+      case "start": {
+        const lo = lastOpts();   // Preis und Dauer wie zuletzt im Dock eingestellt
+        return start(minutes || Number(lo.minutes) || 0, (data && data.prize) || lo.prize || "");
+      }
+      case "draw": return S.phase === "running" ? closeEntries() : (S.phase === "winner" ? draw() : null);
+      case "reroll": return S.phase === "winner" ? draw() : null;
+      case "cancel": case "stop": return cancel();
+      case "hide": return handleControl({ type: "hide" });
+      case "extend": return handleControl({ type: "extend", seconds: Number((data && data.seconds) || 60) });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Streamer.bot WebSocket
+  // ---------------------------------------------------------------------------
+  let ws = null, retry = 1000, reqId = 0;
+  const statusEl = $("status");
+
+  function send(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      obj.id = obj.id || "gw-" + (++reqId);
+      ws.send(JSON.stringify(obj));
+    }
+  }
+
+  function chat(message) {
+    console.log("[Gewinnspiel]", message);
+    if (!CFG.chatAction) return;
+    send({
+      request: "DoAction",
+      action: { name: CFG.chatAction },
+      args: { message, gwMessage: message, gwWinner: S.winner ? S.winner.name : "", gwCount: S.entries.length },
+    });
+  }
+
+  async function sha256b64(s) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+    return btoa(String.fromCharCode(...new Uint8Array(buf)));
+  }
+
+  function subscribe() {
+    // Jede Plattform einzeln, damit ein unbekannter Eintrag die anderen nicht blockiert.
+    send({ request: "Subscribe", events: { Twitch: ["ChatMessage"] } });
+    send({ request: "Subscribe", events: { YouTube: ["Message"] } });
+    send({ request: "Subscribe", events: { Kick: ["ChatMessage"] } });
+    send({ request: "Subscribe", events: { General: ["Custom"] } });
+  }
+
+  function connect() {
+    if (CFG.demo) return;
+    const ep = CFG.endpoint.startsWith("/") ? CFG.endpoint : "/" + CFG.endpoint;
+    try { ws = new WebSocket(`ws://${CFG.host}:${CFG.port}${ep}`); }
+    catch (e) { return reconnect(); }
+
+    ws.onopen = () => { retry = 1000; window.__sbConnected = true; statusEl.classList.remove("show"); publish(); };
+    ws.onclose = () => { window.__sbConnected = false; statusEl.classList.add("show"); publish(); reconnect(); };
+    ws.onerror = () => { /* onclose folgt */ };
+    ws.onmessage = async (ev) => {
+      let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+
+      if (msg.request === "Hello") {
+        if (msg.authentication && CFG.password) {
+          const secret = await sha256b64(CFG.password + msg.authentication.salt);
+          const auth = await sha256b64(secret + msg.authentication.challenge);
+          send({ request: "Authenticate", authentication: auth });
+        }
+        subscribe();
+        return;
+      }
+
+      if (!msg.event || !msg.data) return;
+      const src = msg.event.source, type = msg.event.type;
+      if ((src === "Twitch" && type === "ChatMessage") ||
+          (src === "YouTube" && type === "Message") ||
+          (src === "Kick" && type === "ChatMessage")) {
+        handleChat(normalize(src, msg.data));
+      } else if (src === "General" && type === "Custom") {
+        handleCustom(msg.data);
+      }
+    };
+  }
+
+  function reconnect() {
+    setTimeout(connect, retry);
+    retry = Math.min(retry * 2, 15000);
+  }
+
+  connect();
+
+  // ---------------------------------------------------------------------------
+  // Konfetti
+  // ---------------------------------------------------------------------------
+  function confetti() {
+    const cv = $("confetti"), ctx = cv.getContext("2d");
+    cv.width = innerWidth; cv.height = innerHeight;
+    const colors = ["#e50914", "#ffffff", "#8a0008", "#ff4d4d", "#d9d9d9", "#1a1a1a"];
+    const parts = Array.from({ length: 180 }, () => ({
+      x: cv.width / 2 + (Math.random() - 0.5) * 200, y: cv.height / 2,
+      vx: (Math.random() - 0.5) * 16, vy: -Math.random() * 16 - 4,
+      r: Math.random() * 6 + 4, c: colors[Math.floor(Math.random() * colors.length)],
+      a: Math.random() * Math.PI, va: (Math.random() - 0.5) * 0.3,
+    }));
+    const t0 = performance.now();
+    (function frame(t) {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      parts.forEach(p => {
+        p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.a += p.va;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a);
+        ctx.fillStyle = p.c; ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); ctx.restore();
+      });
+      if (t - t0 < 4500) requestAnimationFrame(frame); else ctx.clearRect(0, 0, cv.width, cv.height);
+    })(t0);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Demo-Modus (?demo=1): spielt ein Gewinnspiel ohne Streamer.bot durch
+  // ---------------------------------------------------------------------------
+  // ?demo=1 startet sofort eine Runde, ?demo=2 wartet auf den Start aus der Steuer-App.
+  if (CFG.demo) {
+    const names = ["PixelPanda", "NachtEule", "Kekskrümel", "LuckyLuke", "GamerGirl92", "TurboTom", "SchokoBär", "xXSniperXx", "MiaMaus", "Captain_Kaffee", "Bananenbrot", "Zockerlotte"];
+    const fake = (n, i) => normalize("Twitch", { user: { id: "demo" + i, login: n.toLowerCase(), name: n, role: 1 }, text: JOIN() });
+    window.__demoJoins = () => names.forEach((n, i) => setTimeout(() => handleChat(fake(n, i)), 700 + i * 700));
+    if (q.get("demo") !== "2") start(CFG.duration / 60, "");
+    window.gw = { handleChat, normalize, start, draw, closeEntries, cancel, state: () => S };
+  }
+})();
+</script>
+</body>
+</html>

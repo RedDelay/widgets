@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Gewinnspiel-Steuerung</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0b0b0b; --panel: #151515; --panel2: #1f1f1f; --line: rgba(255,255,255,0.08);
+    --text: #f5f5f5; --muted: #9a9a9a; --accent: #e50914; --accent2: #ffffff;
+    --ok: #2fd18b; --bad: #ff5d5d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", "Inter", "Helvetica Neue", Arial, sans-serif; font-size: 15px; }
+  body { padding: 14px; max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 0; font-weight: 800; letter-spacing: .3px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--panel2); color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); display: inline-block; }
+  .pill.on i { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); margin: 0 0 10px; font-weight: 700; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 5px; font-weight: 600; }
+  input[type=text], input[type=number] {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--panel2); color: var(--text); font-size: 15px; outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { padding: 7px 12px; border-radius: 9px; background: var(--panel2); border: 1px solid var(--line); cursor: pointer; font-weight: 700; color: var(--text); font-size: 14px; }
+  .chip.sel { background: var(--accent); border-color: var(--accent); }
+  .dur { display: flex; gap: 8px; align-items: center; }
+  .dur input { width: 90px; flex: 0 0 90px; }
+  .dur span { color: var(--muted); font-size: 13px; }
+
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 12px; color: #fff; font-weight: 800; }
+  button:disabled { opacity: .35; cursor: not-allowed; }
+  .big { width: 100%; padding: 15px; font-size: 17px; margin-top: 14px;
+    background: linear-gradient(90deg, var(--accent), #8a0008); box-shadow: 0 6px 20px rgba(229,9,20,.35); }
+  .big:hover:not(:disabled) { filter: brightness(1.1); }
+  .btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 12px; }
+  .btn { padding: 11px; background: var(--panel2); border: 1px solid var(--line); }
+  .btn.gold { background: linear-gradient(90deg, #ffffff, #e2e2e2); color: #111; border: 0; }
+  .btn.red { background: rgba(255,93,93,.15); color: var(--bad); border-color: rgba(255,93,93,.3); }
+
+  .live { display: flex; align-items: center; gap: 14px; }
+  .timer { font-size: 44px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; }
+  .timer.urgent { color: var(--bad); }
+  .meta { color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .meta b { color: var(--text); font-size: 16px; }
+  .phase { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;
+    padding: 3px 8px; border-radius: 6px; background: var(--panel2); color: var(--muted); }
+  .phase.running { background: rgba(47,209,139,.15); color: var(--ok); }
+  .phase.drawing, .phase.winner { background: rgba(255,255,255,.12); color: var(--accent2); }
+  .bar { height: 6px; border-radius: 3px; background: var(--panel2); margin-top: 12px; overflow: hidden; }
+  .bar > div { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .5s linear; }
+
+  .winner { text-align: center; padding: 8px 0 2px; }
+  .winner .lbl { color: var(--muted); font-size: 12px; letter-spacing: 2px; text-transform: uppercase; }
+  .winner .nm { font-size: 30px; font-weight: 900; color: var(--accent2); word-break: break-word; }
+  .prev { color: var(--muted); font-size: 12px; margin-top: 4px; }
+
+  .list { max-height: 260px; overflow: auto; margin-top: 8px; border-radius: 10px; border: 1px solid var(--line); }
+  .list:empty::before { content: "Noch keine Teilnehmer."; display: block; padding: 14px; color: var(--muted); text-align: center; font-size: 13px; }
+  .p { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  .p:last-child { border-bottom: 0; }
+  .av { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 13px; flex: 0 0 26px; }
+  .p .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .p .pl { font-size: 11px; color: var(--muted); }
+  .p button { background: transparent; color: var(--muted); padding: 2px 8px; font-size: 16px; }
+  .p button:hover { color: var(--bad); }
+  .p.won .n { color: var(--accent2); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 8px; line-height: 1.5; }
+  .warn { background: rgba(255,93,93,.12); border: 1px solid rgba(255,93,93,.3); color: #ffb3b3; padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 12px; display: none; line-height: 1.45; }
+  .warn.show { display: block; }
+  .hidden { display: none !important; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); margin-top: 12px; cursor: pointer; }
+  .check input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .last { margin-top: 10px; font-size: 12px; color: var(--muted); padding: 8px 10px; border-radius: 8px; background: var(--panel2); word-break: break-word; }
+  .last b { color: var(--text); }
+  .last .ok { color: var(--ok); } .last .no { color: #ffb3b3; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <h1>🎁 Gewinnspiel</h1>
+    <div class="pills">
+      <span class="pill" id="pOverlay"><i></i>Overlay</span>
+      <span class="pill" id="pBot"><i></i>Streamer.bot</span>
+    </div>
+  </div>
+
+  <div class="warn" id="noOverlay">
+    Das Overlay antwortet nicht. Ist die Browserquelle <b>Gewinnspiel</b> in OBS vorhanden?
+    Diese Steuerung funktioniert nur als <b>OBS-Dock</b> (Docks → Benutzerdefinierte Browser-Docks) mit derselben Datei-Adresse wie das Overlay.
+  </div>
+
+  <!-- Einrichtung (vor dem Start) -->
+  <div class="card" id="setup">
+    <h2>Neues Gewinnspiel</h2>
+    <label for="prize">Was gibt es zu gewinnen?</label>
+    <input type="text" id="prize" placeholder="z. B. Steam-Key, 10 € Gutschein, Merch …" maxlength="80">
+    <div class="row">
+      <div>
+        <label for="title">Überschrift</label>
+        <input type="text" id="title" placeholder="Gewinnspiel" maxlength="40">
+      </div>
+      <div>
+        <label for="join">Befehl zum Mitmachen</label>
+        <input type="text" id="join" placeholder="!join" maxlength="25">
+      </div>
+    </div>
+    <label>Dauer</label>
+    <div class="dur">
+      <div class="chips" id="durChips">
+        <button class="chip" data-m="1">1</button>
+        <button class="chip" data-m="2">2</button>
+        <button class="chip" data-m="3">3</button>
+        <button class="chip" data-m="5">5</button>
+        <button class="chip" data-m="10">10</button>
+      </div>
+      <input type="number" id="minutes" min="0.5" max="120" step="0.5" value="5">
+      <span>Min.</span>
+    </div>
+    <label>Wer darf mitmachen?</label>
+    <div class="chips" id="eligMode">
+      <button class="chip" data-mode="all">Alle</button>
+      <button class="chip" data-mode="custom">Nur bestimmte</button>
+    </div>
+    <div class="chips" id="eligWho" style="margin-top:8px">
+      <button class="chip" data-who="followers">❤️ Follower</button>
+      <button class="chip" data-who="subs">⭐ Subs</button>
+      <button class="chip" data-who="vips">💎 VIPs</button>
+      <button class="chip" data-who="mods">🛡️ Mods</button>
+    </div>
+    <label for="exclude">Ausschließen (Namen, mit Komma getrennt)</label>
+    <input type="text" id="exclude" placeholder="z. B. nightbot, streamelements, moobot">
+    <label class="check"><input type="checkbox" id="allowB"> Ich (Streamer) darf auch mitmachen, z. B. zum Testen</label>
+    <div class="hint" id="eligHint"></div>
+    <button class="big" id="startBtn">▶ Gewinnspiel starten</button>
+  </div>
+
+  <!-- Live-Status -->
+  <div class="card hidden" id="liveCard">
+    <h2>Läuft gerade <span class="phase" id="phase">-</span></h2>
+    <div class="live" id="liveRunning">
+      <div class="timer" id="timer">0:00</div>
+      <div class="meta">
+        <div><b id="count">0</b> Teilnehmer</div>
+        <div id="liveInfo"></div>
+      </div>
+    </div>
+    <div class="bar" id="barWrap"><div id="bar" style="width:100%"></div></div>
+
+    <div class="winner hidden" id="winnerBox">
+      <div class="lbl">👑 Gewinner</div>
+      <div class="nm" id="winnerName">-</div>
+      <div class="prev" id="prevWinners"></div>
+    </div>
+
+    <div class="btns">
+      <button class="btn" id="extendBtn">+1 Minute</button>
+      <button class="btn gold" id="drawBtn">🎲 Jetzt auslosen</button>
+      <button class="btn gold hidden" id="rerollBtn">🔁 Neu ziehen</button>
+      <button class="btn hidden" id="hideBtn">Ausblenden</button>
+      <button class="btn red" id="cancelBtn">Abbrechen</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Teilnehmer <span id="listCount" style="color:var(--text)"></span></h2>
+    <input type="text" id="filter" placeholder="Name suchen …">
+    <div class="list" id="list"></div>
+    <div class="last" id="lastChat">Noch keine Chat-Nachricht empfangen.</div>
+    <div class="hint">Mit ✕ entfernst du jemanden aus der Verlosung, z. B. bei Doppel-Accounts.</div>
+  </div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const PREFS = "sbGiveaway:controlPrefs";
+  const CMD_KEY = "sbGiveaway:cmd";
+  const bc = ("BroadcastChannel" in window) ? new BroadcastChannel("sb-giveaway") : null;
+
+  let st = null, lastSeen = 0, clockOffset = 0, bot = false;
+  const startedAt = Date.now();
+
+  // Sicherheitsabfrage ohne Browser-Dialog (die gehen in OBS-Docks nicht zuverlässig):
+  // erster Klick fragt nach, zweiter Klick innerhalb von 3 Sekunden führt aus.
+  function armed(btn, question, action) {
+    const label = btn.textContent;
+    let timer = null;
+    btn.addEventListener("click", () => {
+      if (!question()) return action();
+      if (btn.dataset.armed) { clearTimeout(timer); delete btn.dataset.armed; btn.textContent = label; return action(); }
+      btn.dataset.armed = "1"; btn.textContent = "Sicher? Nochmal klicken";
+      timer = setTimeout(() => { delete btn.dataset.armed; btn.textContent = label; render(); }, 3000);
+    });
+  }
+
+  // ---- Einstellungen merken ----
+  const prefs = (() => { try { return JSON.parse(localStorage.getItem(PREFS) || "{}"); } catch (e) { return {}; } })();
+  $("prize").value = prefs.prize || "";
+  $("title").value = prefs.title || "";
+  $("join").value = prefs.join || "";
+  $("minutes").value = prefs.minutes || 5;
+  $("allowB").checked = !!prefs.allowB;
+  $("exclude").value = prefs.exclude != null ? prefs.exclude : "nightbot, streamelements, moobot, streamlabs, fossabot, wizebot";
+  let elig = Object.assign({ mode: "all", subs: true, vips: false, mods: false }, prefs.elig || {});
+  function renderElig() {
+    document.querySelectorAll("#eligMode .chip").forEach(c => c.classList.toggle("sel", c.dataset.mode === elig.mode));
+    $("eligWho").classList.toggle("hidden", elig.mode !== "custom");
+    document.querySelectorAll("#eligWho .chip").forEach(c => c.classList.toggle("sel", !!elig[c.dataset.who]));
+    const who = ["followers", "subs", "vips", "mods"].filter(k => elig[k]).map(k => ({ followers: "Follower", subs: "Subs", vips: "VIPs", mods: "Mods" })[k]);
+    $("eligHint").textContent = elig.mode === "all" ? "Jeder im Chat kann mitmachen."
+      : (who.length ? "Nur " + who.join(", ") + " können mitmachen." : "Achtung: Niemand ausgewählt, dann kann keiner mitmachen.")
+        + (elig.followers ? " Für Follower braucht es die Streamer.bot-Aktion „Gewinnspiel Follow-Check“." : "");
+  }
+  function pushElig() {
+    savePrefs(); renderElig();
+    let join = $("join").value.trim() || "!join";
+    if (!join.startsWith("!")) join = "!" + join;
+    send({ type: "eligibility", eligible: elig, exclude: $("exclude").value, allowBroadcaster: $("allowB").checked,
+           join, title: $("title").value.trim(), prize: $("prize").value.trim(), minutes: Number($("minutes").value) || 5 });
+  }
+  document.querySelectorAll("#eligMode .chip").forEach(c => c.addEventListener("click", () => { elig.mode = c.dataset.mode; pushElig(); }));
+  document.querySelectorAll("#eligWho .chip").forEach(c => c.addEventListener("click", () => { elig[c.dataset.who] = !elig[c.dataset.who]; pushElig(); }));
+  ["exclude", "join", "title", "prize", "minutes"].forEach(id => $(id).addEventListener("change", pushElig));
+  function savePrefs() {
+    localStorage.setItem(PREFS, JSON.stringify({
+      prize: $("prize").value, title: $("title").value, join: $("join").value, minutes: $("minutes").value, allowB: $("allowB").checked,
+      exclude: $("exclude").value, elig: elig,
+    }));
+  }
+  $("allowB").addEventListener("change", () => pushElig());
+  renderElig();
+  ["prize", "title", "join", "minutes"].forEach(id => $(id).addEventListener("input", () => { savePrefs(); markChips(); }));
+
+  function markChips() {
+    document.querySelectorAll("#durChips .chip").forEach(c => c.classList.toggle("sel", Number(c.dataset.m) === Number($("minutes").value)));
+  }
+  document.querySelectorAll("#durChips .chip").forEach(c => c.addEventListener("click", () => {
+    $("minutes").value = c.dataset.m; savePrefs(); markChips(); pushElig();
+  }));
+  markChips();
+
+  // ---- Befehle senden ----
+  function send(cmd) {
+    if (bc) bc.postMessage(cmd);
+    else localStorage.setItem(CMD_KEY, JSON.stringify(Object.assign({ nonce: Math.random() }, cmd)));
+  }
+
+  armed($("startBtn"), () => st && (st.phase === "running" || st.phase === "drawing"), () => {
+    let join = $("join").value.trim() || "!join";
+    if (!join.startsWith("!")) join = "!" + join;
+    send({ type: "start", prize: $("prize").value.trim(), title: $("title").value.trim(), join, minutes: Number($("minutes").value) || 5, allowBroadcaster: $("allowB").checked, eligible: elig, exclude: $("exclude").value });
+  });
+  $("drawBtn").addEventListener("click", () => send({ type: "draw" }));
+  $("rerollBtn").addEventListener("click", () => send({ type: "reroll" }));
+  $("extendBtn").addEventListener("click", () => send({ type: "extend", seconds: 60 }));
+  $("hideBtn").addEventListener("click", () => send({ type: "hide" }));
+  armed($("cancelBtn"), () => true, () => send({ type: "cancel" }));
+  $("filter").addEventListener("input", renderList);
+
+  // ---- Status vom Overlay empfangen ----
+  function onState(m) {
+    if (!m || m.type !== "state") return;
+    st = m.state; bot = m.connected; lastSeen = Date.now();
+    if (m.lastChat) showLast(m.lastChat);
+    clockOffset = Date.now() - m.now;
+    render();
+  }
+  if (bc) bc.onmessage = e => onState(e.data);
+  window.addEventListener("storage", e => {
+    if (e.key === "sbGiveaway:v1" && e.newValue) {
+      try { onState({ type: "state", state: JSON.parse(e.newValue), now: Date.now(), connected: bot }); } catch (err) {}
+    }
+  });
+  send({ type: "hello" });
+  setInterval(() => { if (Date.now() - lastSeen > 4000) send({ type: "hello" }); }, 2000);
+
+  function showLast(c) {
+    const el = $("lastChat");
+    el.textContent = "";
+    const ago = Math.max(0, Math.round((Date.now() - clockOffset - c.at) / 1000));
+    el.append("Zuletzt im Chat (vor " + ago + " s): ");
+    const b = document.createElement("b"); b.textContent = c.name + " (" + c.platform + "): " + c.text; el.append(b, " → ");
+    const n = document.createElement("span"); n.className = /✓/.test(c.note) ? "ok" : "no"; n.textContent = c.note; el.append(n);
+  }
+
+  // ---- Darstellung ----
+  const PHASES = { idle: "Bereit", running: "Teilnahme offen", drawing: "Auslosung", winner: "Gewinner steht fest", empty: "Keine Teilnehmer" };
+  function colorFor(name) { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.codePointAt(0)) >>> 0; return `hsl(${(352 + (h % 14)) % 360}, ${60 + (h % 30)}%, ${30 + ((h >>> 5) % 26)}%)`; }
+  function initial(name) { const m = String(name).match(/[\p{L}\p{N}]/u); return (m ? m[0] : "?").toUpperCase(); }
+  function fmt(sec) { sec = Math.max(0, Math.ceil(sec)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
+
+  function render() {
+    const alive = Date.now() - lastSeen < 6000;
+    $("pOverlay").classList.toggle("on", alive);
+    $("pBot").classList.toggle("on", alive && bot);
+    $("noOverlay").classList.toggle("show", !alive && lastSeen === 0 ? (Date.now() - startedAt > 3000) : !alive);
+    if (!st) return;
+
+    const ph = st.phase;
+    const active = ph !== "idle";
+    $("liveCard").classList.toggle("hidden", !active);
+    if (!$("startBtn").dataset.armed) $("startBtn").textContent = ph === "running" ? "↻ Neu starten" : "▶ Gewinnspiel starten";
+    $("phase").textContent = PHASES[ph] || ph;
+    $("phase").className = "phase " + ph;
+
+    const running = ph === "running";
+    $("liveRunning").classList.toggle("hidden", !running);
+    $("barWrap").classList.toggle("hidden", !running);
+    $("extendBtn").classList.toggle("hidden", !running);
+    $("drawBtn").classList.toggle("hidden", !running);
+    $("rerollBtn").classList.toggle("hidden", ph !== "winner");
+    $("hideBtn").classList.toggle("hidden", !(ph === "winner" || ph === "empty"));
+    $("cancelBtn").classList.toggle("hidden", !(running || ph === "drawing"));
+    $("drawBtn").disabled = (st.entries || []).length === 0;
+    $("rerollBtn").disabled = (st.entries || []).length <= (st.winners || []).length;
+
+    const showWinner = (ph === "winner" || ph === "drawing") && st.winner;
+    $("winnerBox").classList.toggle("hidden", !showWinner);
+    if (showWinner) {
+      $("winnerName").textContent = ph === "drawing" ? "wird gezogen …" : st.winner.name;
+      const prev = (st.winners || []).slice(0, -1)
+        .map(k => (st.entries.find(e => e.key === k) || {}).name).filter(Boolean);
+      $("prevWinners").textContent = prev.length ? "Vorher gezogen: " + prev.join(", ") : "";
+    }
+    tickTimer();
+    renderList();
+  }
+
+  function tickTimer() {
+    if (!st || st.phase !== "running") return;
+    const left = (st.endsAt - (Date.now() - clockOffset)) / 1000;
+    $("timer").textContent = fmt(left);
+    $("timer").classList.toggle("urgent", left <= 10);
+    $("bar").style.width = Math.max(0, Math.min(100, left / st.duration * 100)) + "%";
+    $("count").textContent = st.entries.length;
+    $("liveInfo").textContent = (st.prize ? "Preis: " + st.prize + " · " : "") + "Befehl: " + (st.joinCmd || "!join");
+  }
+
+  let lastListSig = "";
+  function renderList() {
+    const entries = (st && st.entries) || [];
+    const f = $("filter").value.trim().toLowerCase();
+    const sig = JSON.stringify([entries.map(e => e.key), (st && st.winners) || [], f]);
+    $("listCount").textContent = entries.length ? "(" + entries.length + ")" : "";
+    if (sig === lastListSig) return;
+    lastListSig = sig;
+    const box = $("list");
+    box.innerHTML = "";
+    entries.slice().reverse()
+      .filter(e => !f || e.name.toLowerCase().includes(f))
+      .forEach(e => {
+        const row = document.createElement("div");
+        row.className = "p" + (((st.winners || []).includes(e.key)) ? " won" : "");
+        const av = document.createElement("div");
+        av.className = "av"; av.textContent = initial(e.name); av.style.background = colorFor(e.name);
+        const n = document.createElement("div"); n.className = "n"; n.textContent = e.name;
+        const pl = document.createElement("div"); pl.className = "pl"; pl.textContent = e.platform || "";
+        const rm = document.createElement("button"); rm.textContent = "✕"; rm.title = "Entfernen";
+        rm.addEventListener("click", () => send({ type: "remove", key: e.key }));
+        row.append(av, n, pl, rm);
+        box.appendChild(row);
+      });
+  }
+
+  setInterval(() => { tickTimer(); render(); }, 500);
+})();
+</script>
+</body>
+</html>
