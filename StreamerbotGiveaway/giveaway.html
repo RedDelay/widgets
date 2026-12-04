@@ -233,7 +233,8 @@
     duration: Math.max(5, num("duration", 300)),            // Sekunden
     title: str("title", "Gewinnspiel"),
     prize: str("prize", ""),
-    chatAction: str("chatAction", ""),                      // Name einer Streamer.bot-Aktion für Chat-Nachrichten
+    chatAction: str("chatAction", ""),
+    followAction: str("followAction", "Gewinnspiel Follow-Check"), // Streamer.bot-Aktion, die prüft, ob jemand folgt                      // Name einer Streamer.bot-Aktion für Chat-Nachrichten
     vipCanControl: bool("vipControl", false),
     chatControl: bool("chatControl", false),               // Steuerbefehle im Chat (!gewinnspiel …) erlauben?
     allowBroadcaster: bool("allowBroadcaster", false),      // darf der Streamer selbst teilnehmen?
@@ -345,6 +346,7 @@
   function eligText(el) {
     if (!el || el.mode !== "custom") return "";
     const parts = [];
+    if (el.followers) parts.push("Follower");
     if (el.subs) parts.push("Subs");
     if (el.vips) parts.push("VIPs");
     if (el.mods) parts.push("Mods");
@@ -352,7 +354,7 @@
   }
   function cleanEligible(e) {
     if (!e || e.mode !== "custom") return { mode: "all" };
-    return { mode: "custom", subs: !!e.subs, vips: !!e.vips, mods: !!e.mods };
+    return { mode: "custom", followers: !!e.followers, subs: !!e.subs, vips: !!e.vips, mods: !!e.mods };
   }
   function cleanExclude(x) {
     return String(x || "").toLowerCase().split(/[\s,;]+/).map(s => s.replace(/^@/, "").trim()).filter(Boolean);
@@ -397,12 +399,55 @@
     const el = S.eligible;
     if (el && el.mode === "custom" && !user.isBroadcaster) {
       const ok = (el.subs && user.isSub) || (el.vips && user.isVip) || (el.mods && user.isMod);
+      if (!ok && el.followers) {
+        if (S.entries.some(e => e.key === user.key)) return "ist schon dabei";
+        return checkFollow(user);
+      }
       if (!ok) return "nicht gezählt: nur " + eligText(el);
     }
+    return addEntry(user);
+  }
+
+  function addEntry(user) {
     if (S.entries.some(e => e.key === user.key)) return "ist schon dabei";
     S.entries.push({ key: user.key, name: user.name, platform: user.platform });
     save(); renderRecent(); renderRunning();
     return "gezählt ✓";
+  }
+
+  // Follower-Prüfung: Twitch liefert im Chat nicht mit, ob jemand folgt. Deshalb fragt das
+  // Overlay die Streamer.bot-Aktion "Gewinnspiel Follow-Check", die per C# nachsieht und das
+  // Ergebnis per WebsocketBroadcastJson zurückschickt (siehe README).
+  const followCache = {};          // userId -> true/false
+  const followPending = {};        // userId -> { user, timer }
+  function checkFollow(user) {
+    if (user.platform !== "Twitch") return "nicht gezählt: Follower-Prüfung geht nur bei Twitch";
+    if (followCache[user.id] === true) return addEntry(user);
+    if (followCache[user.id] === false) return "nicht gezählt: folgt dem Kanal nicht";
+    if (followPending[user.id]) return "Follow wird geprüft …";
+    if (!(ws && ws.readyState === WebSocket.OPEN)) return "nicht gezählt: keine Verbindung zu Streamer.bot";
+    followPending[user.id] = {
+      user,
+      timer: setTimeout(() => {
+        delete followPending[user.id];
+        setLast(user, "nicht gezählt: Follow-Check antwortet nicht (Streamer.bot-Aktion „" + CFG.followAction + "“ fehlt?)");
+      }, 6000),
+    };
+    send({ request: "DoAction", action: { name: CFG.followAction }, args: { gwUserId: user.id, gwUserLogin: user.login } });
+    return "Follow wird geprüft …";
+  }
+  function onFollowResult(d) {
+    const id = String(d.userId || d.gwUserId || "");
+    const following = d.following === true || d.following === "true" || d.following === "True";
+    followCache[id] = following;
+    const p = followPending[id];
+    if (!p) return;
+    clearTimeout(p.timer); delete followPending[id];
+    setLast(p.user, following ? addEntry(p.user) : "nicht gezählt: folgt dem Kanal nicht");
+  }
+  function setLast(user, note) {
+    window.__lastChat = { name: user.name, platform: user.platform, text: user.text, note, at: Date.now() };
+    publish();
   }
 
   function closeEntries() {
@@ -595,7 +640,7 @@
       badges.includes("subscriber") || badges.includes("founder");
     return {
       platform: source, text: String(text || "").trim(),
-      key: source + ":" + id, name, login, isBroadcaster, isMod, isVip, isSub,
+      key: source + ":" + id, id: String(id), name, login, isBroadcaster, isMod, isVip, isSub,
     };
   }
 
@@ -661,6 +706,7 @@
 
   // Steuerung über Streamer.bot-Aktionen (General.Custom, z. B. per Stream Deck)
   function handleCustom(data) {
+    if (data && data.giveawayFollow) return onFollowResult(data);
     const d = (data && (data.giveaway || (data.data && data.data.giveaway))) || "";
     const minutes = Number((data && (data.minutes || (data.data && data.data.minutes))) || 0);
     switch (String(d).toLowerCase()) {

@@ -133,6 +133,7 @@
       <button class="chip" data-mode="custom">Nur bestimmte</button>
     </div>
     <div class="chips" id="eligWho" style="margin-top:8px">
+      <button class="chip" data-who="followers">❤️ Follower</button>
       <button class="chip" data-who="subs">⭐ Subs</button>
       <button class="chip" data-who="vips">💎 VIPs</button>
       <button class="chip" data-who="mods">🛡️ Mods</button>
@@ -216,9 +217,10 @@
     document.querySelectorAll("#eligMode .chip").forEach(c => c.classList.toggle("sel", c.dataset.mode === elig.mode));
     $("eligWho").classList.toggle("hidden", elig.mode !== "custom");
     document.querySelectorAll("#eligWho .chip").forEach(c => c.classList.toggle("sel", !!elig[c.dataset.who]));
-    const who = ["subs", "vips", "mods"].filter(k => elig[k]).map(k => ({ subs: "Subs", vips: "VIPs", mods: "Mods" })[k]);
+    const who = ["followers", "subs", "vips", "mods"].filter(k => elig[k]).map(k => ({ followers: "Follower", subs: "Subs", vips: "VIPs", mods: "Mods" })[k]);
     $("eligHint").textContent = elig.mode === "all" ? "Jeder im Chat kann mitmachen."
-      : who.length ? "Nur " + who.join(", ") + " können mitmachen." : "Achtung: Niemand ausgewählt, dann kann keiner mitmachen.";
+      : (who.length ? "Nur " + who.join(", ") + " können mitmachen." : "Achtung: Niemand ausgewählt, dann kann keiner mitmachen.")
+        + (elig.followers ? " Für Follower braucht es die Streamer.bot-Aktion „Gewinnspiel Follow-Check“." : "");
   }
   function pushElig() {
     savePrefs(); renderElig();

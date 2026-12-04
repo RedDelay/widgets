@@ -44,6 +44,29 @@ Zuschauer schreiben `!join` (oder den Befehl, den du im Dock einstellst). Jeder 
 
 Starten, Auslosen und Abbrechen geht **nur über das OBS-Dock oder dein Stream Deck**, nicht über den Chat. Wer die alten Chat-Befehle (`!gewinnspiel`, `!ziehen`, `!reroll`, `!gwstop` für Mods) trotzdem will, hängt `chatControl=1` an die Overlay-URL.
 
+## Nur Follower (Streamer.bot-Aktion)
+Twitch schickt im Chat nicht mit, ob jemand folgt. Wenn du unter „Wer darf mitmachen?“ **Follower** auswählst, fragt das Overlay deshalb Streamer.bot. Dafür brauchst du einmalig eine Aktion mit dem Namen **Gewinnspiel Follow-Check** (ohne Trigger) und der Sub-Action **Core → C# → Execute C# Code**:
+```csharp
+using System;
+public class CPHInline
+{
+    public bool Execute()
+    {
+        CPH.TryGetArg("gwUserId", out string userId);
+        bool following = false;
+        try
+        {
+            var info = CPH.TwitchGetExtendedUserInfoById(userId);
+            following = info != null && info.IsFollowing;
+        }
+        catch (Exception) { }
+        CPH.WebsocketBroadcastJson("{\"giveawayFollow\":true,\"userId\":\"" + userId + "\",\"following\":" + (following ? "true" : "false") + "}");
+        return true;
+    }
+}
+```
+Subs, VIPs und Mods werden direkt erkannt, nur bei allen anderen wird der Follow geprüft. Die Prüfung gibt es nur für Twitch.
+
 ## Stream Deck (über Streamer.bot)
 Für jede Taste legst du in Streamer.bot eine Aktion an, mit der Sub-Action **Core → C# → Execute C# Code**:
 ```csharp
