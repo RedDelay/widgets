@@ -274,7 +274,7 @@
   const CMD_KEY = "sbGiveaway:cmd";
   const bc = ("BroadcastChannel" in window) ? new BroadcastChannel("sb-giveaway") : null;
   function publish() {
-    const msg = { type: "state", state: S, now: Date.now(), joinCmd: JOIN(), connected: !!(window.__sbConnected), demo: CFG.demo };
+    const msg = { type: "state", state: S, now: Date.now(), joinCmd: JOIN(), connected: !!(window.__sbConnected), demo: CFG.demo, lastChat: window.__lastChat || null };
     if (bc) bc.postMessage(msg);
   }
   const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} publish(); };
@@ -344,6 +344,7 @@
     S = {
       phase: "running", endsAt: Date.now() + duration * 1000, duration,
       title: opts.title || CFG.title, prize: prize || CFG.prize, joinCmd: join,
+      allowBroadcaster: opts.allowBroadcaster != null ? !!opts.allowBroadcaster : CFG.allowBroadcaster,
       entries: [], winners: [], winner: null, warned: false,
     };
     save(); renderRecent(); render();
@@ -351,14 +352,17 @@
     chat(`🎉 Gewinnspiel gestartet${S.prize ? " – es gibt " + S.prize + " zu gewinnen" : ""}! Schreibt ${JOIN()} in den Chat, um mitzumachen. Ihr habt ${duration % 60 === 0 ? duration / 60 + (duration === 60 ? " Minute" : " Minuten") : duration + " Sekunden"} Zeit!`);
   }
 
+  // Gibt zurück, warum jemand (nicht) gezählt wurde – wird in der Steuer-App angezeigt.
   function join(user) {
-    if (S.phase !== "running") return;
-    if (!user.key || !user.name) return;
-    if (CFG.exclude.includes(user.login) || CFG.exclude.includes(user.name.toLowerCase())) return;
-    if (user.isBroadcaster && !CFG.allowBroadcaster) return;
-    if (S.entries.some(e => e.key === user.key)) return;
+    if (S.phase !== "running") return "kein Gewinnspiel offen";
+    if (!user.key || !user.name) return "unbekannter Absender";
+    if (CFG.exclude.includes(user.login) || CFG.exclude.includes(user.name.toLowerCase())) return "steht auf der Ausschlussliste";
+    const allowB = S.allowBroadcaster != null ? S.allowBroadcaster : CFG.allowBroadcaster;
+    if (user.isBroadcaster && !allowB) return "nicht gezählt: Streamer darf nicht mitmachen";
+    if (S.entries.some(e => e.key === user.key)) return "ist schon dabei";
     S.entries.push({ key: user.key, name: user.name, platform: user.platform });
     save(); renderRecent(); renderRunning();
+    return "gezählt ✓";
   }
 
   function closeEntries() {
@@ -558,7 +562,12 @@
     const cmd = parts[0].toLowerCase();
     const canControl = user.isMod || (CFG.vipCanControl && user.isVip);
 
-    if (cmd === JOIN()) return join(user);
+    if (cmd === JOIN()) {
+      window.__lastChat = { name: user.name, platform: user.platform, text: user.text, note: join(user), at: Date.now() };
+      return publish();
+    }
+    window.__lastChat = { name: user.name, platform: user.platform, text: user.text, note: "kein Teilnahme-Befehl", at: Date.now() };
+    publish();
     if (!canControl) return;
 
     if (cmd === CFG.startCmd) {
@@ -581,7 +590,8 @@
     if (!m || typeof m !== "object") return;
     switch (m.type) {
       case "hello": return publish();
-      case "start": return start(Number(m.minutes) || 0, String(m.prize || ""), { title: m.title, join: m.join });
+      case "start": return start(Number(m.minutes) || 0, String(m.prize || ""), { title: m.title, join: m.join, allowBroadcaster: m.allowBroadcaster });
+      case "allowBroadcaster": S.allowBroadcaster = !!m.value; save(); return;
       case "draw": return S.phase === "running" ? closeEntries() : (S.phase === "winner" ? draw() : null);
       case "reroll": return S.phase === "winner" ? draw() : null;
       case "cancel": return cancel();

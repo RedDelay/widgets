@@ -79,6 +79,11 @@
   .warn { background: rgba(255,93,93,.12); border: 1px solid rgba(255,93,93,.3); color: #ffb3b3; padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 12px; display: none; line-height: 1.45; }
   .warn.show { display: block; }
   .hidden { display: none !important; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); margin-top: 12px; cursor: pointer; }
+  .check input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .last { margin-top: 10px; font-size: 12px; color: var(--muted); padding: 8px 10px; border-radius: 8px; background: var(--panel2); word-break: break-word; }
+  .last b { color: var(--text); }
+  .last .ok { color: var(--ok); } .last .no { color: #ffb3b3; }
 </style>
 </head>
 <body>
@@ -122,6 +127,7 @@
       <input type="number" id="minutes" min="0.5" max="120" step="0.5" value="5">
       <span>Min.</span>
     </div>
+    <label class="check"><input type="checkbox" id="allowB"> Ich (Streamer) darf auch mitmachen, z. B. zum Testen</label>
     <button class="big" id="startBtn">▶ Gewinnspiel starten</button>
   </div>
 
@@ -156,6 +162,7 @@
     <h2>Teilnehmer <span id="listCount" style="color:var(--text)"></span></h2>
     <input type="text" id="filter" placeholder="Name suchen …">
     <div class="list" id="list"></div>
+    <div class="last" id="lastChat">Noch keine Chat-Nachricht empfangen.</div>
     <div class="hint">Mit ✕ entfernst du jemanden aus der Verlosung, z. B. bei Doppel-Accounts.</div>
   </div>
 
@@ -189,11 +196,13 @@
   $("title").value = prefs.title || "";
   $("join").value = prefs.join || "";
   $("minutes").value = prefs.minutes || 5;
+  $("allowB").checked = !!prefs.allowB;
   function savePrefs() {
     localStorage.setItem(PREFS, JSON.stringify({
-      prize: $("prize").value, title: $("title").value, join: $("join").value, minutes: $("minutes").value,
+      prize: $("prize").value, title: $("title").value, join: $("join").value, minutes: $("minutes").value, allowB: $("allowB").checked,
     }));
   }
+  $("allowB").addEventListener("change", () => { savePrefs(); send({ type: "allowBroadcaster", value: $("allowB").checked }); });
   ["prize", "title", "join", "minutes"].forEach(id => $(id).addEventListener("input", () => { savePrefs(); markChips(); }));
 
   function markChips() {
@@ -213,7 +222,7 @@
   armed($("startBtn"), () => st && (st.phase === "running" || st.phase === "drawing"), () => {
     let join = $("join").value.trim() || "!join";
     if (!join.startsWith("!")) join = "!" + join;
-    send({ type: "start", prize: $("prize").value.trim(), title: $("title").value.trim(), join, minutes: Number($("minutes").value) || 5 });
+    send({ type: "start", prize: $("prize").value.trim(), title: $("title").value.trim(), join, minutes: Number($("minutes").value) || 5, allowBroadcaster: $("allowB").checked });
   });
   $("drawBtn").addEventListener("click", () => send({ type: "draw" }));
   $("rerollBtn").addEventListener("click", () => send({ type: "reroll" }));
@@ -226,6 +235,7 @@
   function onState(m) {
     if (!m || m.type !== "state") return;
     st = m.state; bot = m.connected; lastSeen = Date.now();
+    if (m.lastChat) showLast(m.lastChat);
     clockOffset = Date.now() - m.now;
     render();
   }
@@ -237,6 +247,15 @@
   });
   send({ type: "hello" });
   setInterval(() => { if (Date.now() - lastSeen > 4000) send({ type: "hello" }); }, 2000);
+
+  function showLast(c) {
+    const el = $("lastChat");
+    el.textContent = "";
+    const ago = Math.max(0, Math.round((Date.now() - clockOffset - c.at) / 1000));
+    el.append("Zuletzt im Chat (vor " + ago + " s): ");
+    const b = document.createElement("b"); b.textContent = c.name + " (" + c.platform + "): " + c.text; el.append(b, " → ");
+    const n = document.createElement("span"); n.className = /✓/.test(c.note) ? "ok" : "no"; n.textContent = c.note; el.append(n);
+  }
 
   // ---- Darstellung ----
   const PHASES = { idle: "Bereit", running: "Teilnahme offen", drawing: "Auslosung", winner: "Gewinner steht fest", empty: "Keine Teilnehmer" };
