@@ -83,14 +83,56 @@
   }
   @keyframes chipIn { from { transform: translateY(20px); opacity: 0; } }
 
-  /* Drawing */
-  .slot {
-    margin: 26px auto 10px; height: 80px; line-height: 80px;
-    font-size: 40px; font-weight: 800; border-radius: 16px;
-    background: rgba(255,255,255,0.06);
-    overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 16px;
+  /* Drawing: Walze mit Namenskarten */
+  #card[data-view="drawing"] { width: 900px; }
+  .reel {
+    position: relative; height: 200px; margin: 20px -32px 14px; overflow: hidden;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 86%, transparent 100%);
+            mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 86%, transparent 100%);
   }
+  .strip { position: absolute; left: 0; top: 22px; display: flex; gap: 12px; will-change: transform; z-index: 3; }
+  .item {
+    --c: #9146ff;
+    flex: 0 0 140px; height: 156px; border-radius: 18px; position: relative; overflow: hidden;
+    background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.03));
+    border: 2px solid rgba(255,255,255,0.08);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    transition: transform .18s ease, opacity .5s ease, border-color .18s, box-shadow .3s;
+  }
+  .item::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--c);
+    box-shadow: 0 0 16px var(--c);
+  }
+  .avatar {
+    width: 66px; height: 66px; border-radius: 50%; background: var(--c);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 30px; font-weight: 900; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.35);
+    box-shadow: 0 0 22px color-mix(in srgb, var(--c) 60%, transparent);
+  }
+  .item .nm {
+    font-size: 16px; font-weight: 700; max-width: 124px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .item.hit { border-color: rgba(255,255,255,0.45); transform: translateY(-4px); }
+  .reel.done .item { opacity: .22; }
+  .reel.done .item.won {
+    opacity: 1; transform: scale(1.14); border-color: var(--accent2);
+    box-shadow: 0 0 34px color-mix(in srgb, var(--accent2) 70%, transparent);
+    animation: wonGlow 1s ease-in-out infinite alternate;
+  }
+  @keyframes wonGlow { to { box-shadow: 0 0 60px var(--accent2); } }
+  .marker {
+    position: absolute; left: 50%; top: 8px; bottom: 8px; width: 4px; margin-left: -2px; z-index: 2;
+    background: var(--accent2); border-radius: 2px; box-shadow: 0 0 14px var(--accent2);
+  }
+  .marker::before, .marker::after {
+    content: ""; position: absolute; left: 50%; margin-left: -11px;
+    border-left: 11px solid transparent; border-right: 11px solid transparent;
+  }
+  .marker::before { top: -8px; border-top: 14px solid var(--accent2); }
+  .marker::after { bottom: -8px; border-bottom: 14px solid var(--accent2); }
   .sub { color: var(--muted); font-size: 18px; }
+  .winner-avatar { margin: 14px auto 6px; width: 96px; height: 96px; font-size: 44px; animation: pop .6s cubic-bezier(.2,.9,.3,1.4); }
 
   /* Winner */
   .crown { font-size: 60px; margin-top: 10px; animation: bounce 1.2s ease infinite; }
@@ -142,13 +184,13 @@
     </div>
 
     <div class="view v-drawing">
-      <div class="slot" id="slot">...</div>
-      <div class="sub">Der Gewinner wird ausgelost …</div>
+      <div class="reel" id="reel"><div class="marker"></div><div class="strip" id="strip"></div></div>
+      <div class="sub" id="drawSub">Der Gewinner wird ausgelost …</div>
     </div>
 
     <div class="view v-winner">
-      <div class="crown">👑</div>
-      <div class="winner-label">Gewinner</div>
+      <div class="avatar winner-avatar" id="winnerAvatar"></div>
+      <div class="winner-label">👑 Gewinner 👑</div>
       <div class="winner-name" id="winnerName">-</div>
       <div class="platform" id="winnerInfo"></div>
     </div>
@@ -192,7 +234,9 @@
     allowBroadcaster: bool("allowBroadcaster", false),      // darf der Streamer selbst teilnehmen?
     exclude: str("exclude", "").toLowerCase().split(",").map(s => s.trim()).filter(Boolean),
     winnerSeconds: num("winnerTime", 30),                   // 0 = Gewinner bleibt stehen
-    drawSeconds: Math.max(1, num("drawTime", 5)),
+    drawSeconds: Math.max(2, num("drawTime", 7)),
+    sound: bool("sound", true),
+    volume: Math.max(0, Math.min(1, num("volume", 0.35))),
     accent: str("accent", ""),
     accent2: str("accent2", ""),
     demo: bool("demo", false),
@@ -224,7 +268,16 @@
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
     if (saved && saved.phase) S = Object.assign(S, saved);
   } catch (e) { /* ignore */ }
-  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} };
+  const JOIN = () => (S.joinCmd || CFG.joinCmd);
+
+  // Verbindung zur Steuer-App (control.html, z. B. als OBS-Dock)
+  const CMD_KEY = "sbGiveaway:cmd";
+  const bc = ("BroadcastChannel" in window) ? new BroadcastChannel("sb-giveaway") : null;
+  function publish() {
+    const msg = { type: "state", state: S, now: Date.now(), joinCmd: JOIN(), connected: !!(window.__sbConnected), demo: CFG.demo };
+    if (bc) bc.postMessage(msg);
+  }
+  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} publish(); };
 
   let hideTimer = null;
   let drawTimer = null;
@@ -243,6 +296,7 @@
 
   function render() {
     $("title").textContent = S.title || CFG.title;
+    $("joinCmd").textContent = JOIN();
     $("prize").textContent = S.prize || "";
     if (S.phase === "idle") { card.classList.remove("visible"); return; }
     card.dataset.view = S.phase;
@@ -250,6 +304,9 @@
     if (S.phase === "running") renderRunning();
     if (S.phase === "winner" && S.winner) {
       $("winnerName").textContent = S.winner.name;
+      const av = $("winnerAvatar");
+      av.textContent = initial(S.winner.name);
+      av.style.setProperty("--c", colorFor(S.winner.name));
       $("winnerInfo").textContent = S.winner.platform + " · aus " + S.entries.length + " Teilnehmern";
     }
   }
@@ -278,16 +335,20 @@
   // ---------------------------------------------------------------------------
   // Ablauf
   // ---------------------------------------------------------------------------
-  function start(minutes, prize) {
+  function start(minutes, prize, opts) {
+    opts = opts || {};
     clearTimeout(hideTimer); clearTimeout(drawTimer);
     const duration = minutes > 0 ? Math.round(minutes * 60) : CFG.duration;
+    let join = String(opts.join || CFG.joinCmd).trim().toLowerCase().split(/\s+/)[0];
+    if (!join) join = CFG.joinCmd;
     S = {
       phase: "running", endsAt: Date.now() + duration * 1000, duration,
-      title: CFG.title, prize: prize || CFG.prize,
+      title: opts.title || CFG.title, prize: prize || CFG.prize, joinCmd: join,
       entries: [], winners: [], winner: null, warned: false,
     };
     save(); renderRecent(); render();
-    chat(`🎉 Gewinnspiel gestartet${S.prize ? " – es gibt " + S.prize + " zu gewinnen" : ""}! Schreibt ${CFG.joinCmd} in den Chat, um mitzumachen. Ihr habt ${duration % 60 === 0 ? duration / 60 + (duration === 60 ? " Minute" : " Minuten") : duration + " Sekunden"} Zeit!`);
+    if (CFG.demo && window.__demoJoins) window.__demoJoins();
+    chat(`🎉 Gewinnspiel gestartet${S.prize ? " – es gibt " + S.prize + " zu gewinnen" : ""}! Schreibt ${JOIN()} in den Chat, um mitzumachen. Ihr habt ${duration % 60 === 0 ? duration / 60 + (duration === 60 ? " Minute" : " Minuten") : duration + " Sekunden"} Zeit!`);
   }
 
   function join(user) {
@@ -336,17 +397,103 @@
     });
   }
 
+  // Farbe und Initiale pro Name (immer gleich für denselben Namen)
+  function colorFor(name) {
+    let h = 0;
+    for (const ch of String(name)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    return `hsl(${h % 360}, 75%, 55%)`;
+  }
+  function initial(name) {
+    const m = String(name).match(/[\p{L}\p{N}]/u);
+    return (m ? m[0] : "?").toUpperCase();
+  }
+
+  function makeItem(entry) {
+    const el = document.createElement("div");
+    el.className = "item";
+    el.style.setProperty("--c", colorFor(entry.name));
+    const av = document.createElement("div");
+    av.className = "avatar"; av.textContent = initial(entry.name);
+    const nm = document.createElement("div");
+    nm.className = "nm"; nm.textContent = entry.name;
+    el.append(av, nm);
+    return el;
+  }
+
+  // Sound (kurzes Ticken beim Vorbeilaufen, Fanfare beim Gewinner)
+  let audio = null;
+  function beep(freq, dur, type, vol, when) {
+    if (!CFG.sound || CFG.volume <= 0) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const t = audio.currentTime + (when || 0);
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = type || "triangle"; o.frequency.value = freq;
+      g.gain.setValueAtTime((vol || 1) * CFG.volume, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(audio.destination);
+      o.start(t); o.stop(t + dur + 0.02);
+    } catch (e) { /* kein Audio verfügbar */ }
+  }
+  const tick = () => beep(1400, 0.04, "square", 0.25);
+  const fanfare = () => [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.35, "triangle", 0.7, i * 0.11));
+
   function animateSlot(pool, winner, done) {
-    const slot = $("slot");
-    const total = CFG.drawSeconds * 1000;
-    const startT = Date.now();
-    const tick = () => {
-      const p = (Date.now() - startT) / total;
-      if (p >= 1) { slot.textContent = winner.name; drawTimer = setTimeout(done, 400); return; }
-      slot.textContent = pool[Math.floor(Math.random() * pool.length)].name;
-      drawTimer = setTimeout(tick, 50 + 350 * p * p); // wird langsamer
+    const reel = $("reel"), strip = $("strip");
+    const ITEM = 140, STEP = 152, COUNT = 56, WIN_IDX = 48;
+    $("drawSub").textContent = `Der Gewinner wird aus ${S.entries.length} Teilnehmern ausgelost …`;
+    reel.classList.remove("done");
+    strip.innerHTML = "";
+    const items = [];
+    for (let i = 0; i < COUNT; i++) {
+      let e = i === WIN_IDX ? winner : pool[Math.floor(Math.random() * pool.length)];
+      // Direkt neben dem Gewinner möglichst andere Namen, damit es eindeutig wirkt
+      if (i !== WIN_IDX && Math.abs(i - WIN_IDX) <= 1 && pool.length > 1) {
+        while (e.key === winner.key) e = pool[Math.floor(Math.random() * pool.length)];
+      }
+      const el = makeItem(e);
+      strip.appendChild(el); items.push(el);
+    }
+    const center = reel.clientWidth / 2;
+    const jitter = (Math.random() - 0.5) * ITEM * 0.7;   // landet nicht immer exakt mittig
+    const target = -(WIN_IDX * STEP + ITEM / 2 - center) + jitter;
+    const dur = CFG.drawSeconds;
+
+    strip.style.transition = "none";
+    strip.style.transform = "translateX(0px)";
+    void strip.offsetWidth;
+    strip.style.transition = `transform ${dur}s cubic-bezier(0.06, 0.72, 0.12, 1)`;
+    strip.style.transform = `translateX(${target}px)`;
+
+    let last = -1, finished = false, raf = 0;
+    const loop = () => {
+      const x = new DOMMatrixReadOnly(getComputedStyle(strip).transform).m41;
+      const idx = Math.floor((center - x + 6) / STEP);
+      if (idx !== last && idx >= 0 && idx < COUNT) {
+        if (last >= 0) items[last].classList.remove("hit");
+        items[idx].classList.add("hit");
+        last = idx; tick();
+      }
+      if (!finished) raf = requestAnimationFrame(loop);
     };
-    tick();
+    raf = requestAnimationFrame(loop);
+
+    const finish = () => {
+      if (finished) return;
+      finished = true; cancelAnimationFrame(raf);
+      items.forEach(el => el.classList.remove("hit"));
+      reel.classList.add("done");
+      items[WIN_IDX].classList.add("won");
+      fanfare();
+      drawTimer = setTimeout(done, 1800);
+    };
+    const onEnd = (e) => {
+      if (e.target !== strip || e.propertyName !== "transform") return; // Übergänge der Karten ignorieren
+      strip.removeEventListener("transitionend", onEnd);
+      finish();
+    };
+    strip.addEventListener("transitionend", onEnd);
+    drawTimer = setTimeout(finish, dur * 1000 + 300);
   }
 
   function cancel() {
@@ -369,7 +516,7 @@
     const left = (S.endsAt - Date.now()) / 1000;
     if (!S.warned && S.duration > 90 && left <= 60) {
       S.warned = true; save();
-      chat(`⏰ Noch 1 Minute! Schnell ${CFG.joinCmd} schreiben, um beim Gewinnspiel mitzumachen.`);
+      chat(`⏰ Noch 1 Minute! Schnell ${JOIN()} schreiben, um beim Gewinnspiel mitzumachen.`);
     }
     if (left <= 0) closeEntries(); else renderRunning();
   }, 250);
@@ -411,7 +558,7 @@
     const cmd = parts[0].toLowerCase();
     const canControl = user.isMod || (CFG.vipCanControl && user.isVip);
 
-    if (cmd === CFG.joinCmd) return join(user);
+    if (cmd === JOIN()) return join(user);
     if (!canControl) return;
 
     if (cmd === CFG.startCmd) {
@@ -428,6 +575,30 @@
     if (cmd === CFG.rerollCmd) { if (S.phase === "winner") draw(); return; }
     if (cmd === CFG.cancelCmd) return cancel();
   }
+
+  // Befehle aus der Steuer-App
+  function handleControl(m) {
+    if (!m || typeof m !== "object") return;
+    switch (m.type) {
+      case "hello": return publish();
+      case "start": return start(Number(m.minutes) || 0, String(m.prize || ""), { title: m.title, join: m.join });
+      case "draw": return S.phase === "running" ? closeEntries() : (S.phase === "winner" ? draw() : null);
+      case "reroll": return S.phase === "winner" ? draw() : null;
+      case "cancel": return cancel();
+      case "hide": if (S.phase === "winner" || S.phase === "empty") { clearTimeout(hideTimer); S.phase = "idle"; save(); render(); } return;
+      case "extend":
+        if (S.phase === "running") { S.endsAt += (Number(m.seconds) || 60) * 1000; S.duration += (Number(m.seconds) || 60); S.warned = false; save(); renderRunning(); }
+        return;
+      case "remove":
+        S.entries = S.entries.filter(e => e.key !== m.key); save(); renderRecent(); if (S.phase === "running") renderRunning();
+        return;
+    }
+  }
+  if (bc) bc.onmessage = (e) => handleControl(e.data);
+  window.addEventListener("storage", (e) => {
+    if (e.key === CMD_KEY && e.newValue) { try { handleControl(JSON.parse(e.newValue)); } catch (err) {} }
+  });
+  setInterval(publish, 2000);
 
   // Steuerung über Streamer.bot-Aktionen (General.Custom, z. B. per Stream Deck)
   function handleCustom(data) {
@@ -483,8 +654,8 @@
     try { ws = new WebSocket(`ws://${CFG.host}:${CFG.port}${ep}`); }
     catch (e) { return reconnect(); }
 
-    ws.onopen = () => { retry = 1000; statusEl.classList.remove("show"); };
-    ws.onclose = () => { statusEl.classList.add("show"); reconnect(); };
+    ws.onopen = () => { retry = 1000; window.__sbConnected = true; statusEl.classList.remove("show"); publish(); };
+    ws.onclose = () => { window.__sbConnected = false; statusEl.classList.add("show"); publish(); reconnect(); };
     ws.onerror = () => { /* onclose folgt */ };
     ws.onmessage = async (ev) => {
       let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
@@ -546,12 +717,12 @@
   // ---------------------------------------------------------------------------
   // Demo-Modus (?demo=1): spielt ein Gewinnspiel ohne Streamer.bot durch
   // ---------------------------------------------------------------------------
+  // ?demo=1 startet sofort eine Runde, ?demo=2 wartet auf den Start aus der Steuer-App.
   if (CFG.demo) {
-    const names = ["PixelPanda", "NachtEule", "Kekskrümel", "LuckyLuke", "GamerGirl92", "TurboTom", "SchokoBär", "xXSniperXx", "MiaMaus", "Captain_Kaffee"];
-    const fake = (n, i) => normalize("Twitch", { user: { id: "demo" + i, login: n.toLowerCase(), name: n, role: 1 }, text: CFG.joinCmd });
-    const mod = normalize("Twitch", { user: { id: "mod", login: "mod", name: "Mod", role: 3 }, text: "" });
-    handleChat(Object.assign({}, mod, { text: CFG.startCmd + " " + (CFG.duration / 60) }));
-    names.forEach((n, i) => setTimeout(() => handleChat(fake(n, i)), 700 + i * 900));
+    const names = ["PixelPanda", "NachtEule", "Kekskrümel", "LuckyLuke", "GamerGirl92", "TurboTom", "SchokoBär", "xXSniperXx", "MiaMaus", "Captain_Kaffee", "Bananenbrot", "Zockerlotte"];
+    const fake = (n, i) => normalize("Twitch", { user: { id: "demo" + i, login: n.toLowerCase(), name: n, role: 1 }, text: JOIN() });
+    window.__demoJoins = () => names.forEach((n, i) => setTimeout(() => handleChat(fake(n, i)), 700 + i * 700));
+    if (q.get("demo") !== "2") start(CFG.duration / 60, "");
     window.gw = { handleChat, normalize, start, draw, closeEntries, cancel, state: () => S };
   }
 })();

@@ -25,6 +25,18 @@ Das Overlay kann Nachrichten in den Chat schreiben lassen (Start, „noch 1 Minu
    (für YouTube/Kick entsprechend deren „Send Message“).
 3. In der Overlay-URL `chatAction=Gewinnspiel%20Chat` anhängen (`%20` = Leerzeichen).
 
+## Steuer-App (OBS-Dock)
+Mit `control.html` steuerst du das Gewinnspiel per Klick: Preis eintragen, Überschrift, Befehl und Dauer wählen, starten, verlängern, auslosen, neu ziehen und Teilnehmer entfernen. Du siehst live Timer und Teilnehmerliste.
+
+1. `control.html` in denselben Ordner wie `giveaway.html` legen.
+2. In OBS: **Docks → Benutzerdefinierte Browser-Docks**, Name `Gewinnspiel`, URL z. B. `file:///C:/Overlays/control.html`.
+3. Das Dock frei in OBS andocken.
+
+Die Steuerung spricht direkt mit dem Overlay in OBS (kein Streamer.bot nötig). Sie funktioniert deshalb nur als OBS-Dock, nicht in einem normalen Browserfenster.
+
+## Auslosung
+Die Teilnehmer laufen als Namenskarten über eine Walze, die immer langsamer wird und unter der Markierung auf dem Gewinner stehen bleibt, mit Ticken, Fanfare und Konfetti. Der Gewinner steht vorher per `crypto.getRandomValues` fest; die Walze zeigt ihn nur an.
+
 ## Befehle im Chat
 
 | Befehl | Wer | Was passiert |
@@ -57,13 +69,15 @@ Statt `start` gehen auch `draw`, `reroll` und `cancel`.
 | `prize` | leer | Standard-Preis, der angezeigt wird |
 | `chatAction` | leer | Name der Streamer.bot-Aktion für Chat-Ansagen |
 | `winnerTime` | `30` | Sekunden, die der Gewinner angezeigt wird (`0` = bleibt stehen) |
-| `drawTime` | `5` | Dauer der Auslosungs-Animation in Sekunden |
+| `drawTime` | `7` | Dauer der Auslosungs-Animation in Sekunden |
+| `sound` | `1` | `0` = ohne Ticken und Fanfare |
+| `volume` | `0.35` | Lautstärke der Sounds (0 bis 1) |
 | `exclude` | leer | Ausgeschlossene Namen, kommagetrennt (z. B. `nightbot,streamelements`) |
 | `allowBroadcaster` | `0` | `1` = Streamer darf selbst teilnehmen |
 | `vipControl` | `0` | `1` = VIPs dürfen auch steuern |
 | `accent` / `accent2` | `#9146ff` / `#ffb300` | Farben (als `%23ff0000` in der URL) |
 | `host` / `port` / `endpoint` / `password` | `127.0.0.1` / `8080` / `/` / leer | Streamer.bot-Verbindung |
-| `demo` | `0` | `1` = Testlauf ohne Streamer.bot mit Fake-Teilnehmern |
+| `demo` | `0` | `1` = Testlauf mit Fake-Teilnehmern, `2` = Fake-Teilnehmer erst nach Start über die Steuer-App |
 
 ## Gut zu wissen
 - Die Auslosung nutzt `crypto.getRandomValues` und ist damit fair und nicht vorhersagbar.
